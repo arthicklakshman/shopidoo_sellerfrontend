@@ -181,9 +181,21 @@ const PRODUCT_DIM_LABELS = {
   product_height: 'Product Height (H, in cm)',
 };
 
-const getVariantValue = (variant, names) => {
+const normalizeCategoryText = (value) => String(value || '').toLowerCase().trim();
+
+const isColorAttributeName = (name) => ['color', 'colour'].includes(normalizeCategoryText(name));
+
+const isSizeLikeAttributeName = (name) => {
+  const normalized = normalizeCategoryText(name);
+  return normalized === 'size' || normalized.includes('size') || normalized.includes('age group');
+};
+
+const getVariantValue = (variant, matcher) => {
   const attrs = variant?.variant_attributes || {};
-  const key = Object.keys(attrs).find(attrName => names.includes(String(attrName).toLowerCase()));
+  const predicate = typeof matcher === 'function'
+    ? matcher
+    : (attrName) => matcher.includes(normalizeCategoryText(attrName));
+  const key = Object.keys(attrs).find(predicate);
   return key ? attrs[key] : '';
 };
 const variantAttributesMatch = (a, b) => {
@@ -198,8 +210,8 @@ const variantAttributesMatch = (a, b) => {
 const groupFashionVariants = (flatVariants = []) => {
   const groups = new Map();
   flatVariants.forEach(variant => {
-    const color = getVariantValue(variant, ['color', 'colour']);
-    const size = getVariantValue(variant, ['size', 'shoe size', 'footwear size', 'uk size', 'us size', 'eu size']);
+    const color = getVariantValue(variant, isColorAttributeName);
+    const size = getVariantValue(variant, isSizeLikeAttributeName);
     if (!color || !size) return;
     if (!groups.has(color)) groups.set(color, createColorGroup(color));
     groups.get(color).sizes.push({
@@ -233,21 +245,12 @@ const flattenCategories = (list, depth = 0, parent = null) => {
   return result;
 };
 
-const normalizeCategoryText = (value) => String(value || '').toLowerCase().trim();
-
 const categoryHasAny = (category, matchers) => {
   const haystack = [
     category?.category_type, category?.name, category?.slug,
     category?.parent_category_type, category?.parent_name, category?.parent_slug,
   ].map(normalizeCategoryText).join(' ');
   return matchers.some(matcher => haystack.includes(normalizeCategoryText(matcher)));
-};
-
-const isColorAttributeName = (name) => ['color', 'colour'].includes(normalizeCategoryText(name));
-
-const isSizeLikeAttributeName = (name) => {
-  const normalized = normalizeCategoryText(name);
-  return normalized === 'size' || normalized.includes('size') || normalized.includes('age group');
 };
 
 const emptyCustomSpec = () => ({ name: '', value: '', is_custom: true });
@@ -2396,7 +2399,9 @@ const typeIsOthers = isOthersCat(selectedProductType);
                             const sizeLabel = sizeAttribute?.name || 'Size';
                             const colorOptions = colorAttribute?.options || [];
                             const sizeOptions = sizeAttribute?.options || [];
-                            const existingColorImages = images.filter(img => img.color === group.color);
+                            const existingColorImages = images.filter(
+                              img => img.color && normalizeCategoryText(img.color) === normalizeCategoryText(group.color)
+                            );
                             const selectedColorsInOtherGroups = colorGroups
                               .filter((g, idx) => idx !== groupIndex && g.color)
                               .map(g => g.color);

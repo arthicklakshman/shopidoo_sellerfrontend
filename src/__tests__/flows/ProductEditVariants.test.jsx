@@ -179,4 +179,121 @@ describe('ProductForm Edit Mode Variant Preservation', () => {
       expect.arrayContaining(['/uploads/blue.jpeg', '/uploads/red.jpeg', '/uploads/pink.jpeg'])
     );
   });
+
+  it('groups fashion variants and color images when size attribute uses size-like names such as "sizes"', async () => {
+    mockGetCategories.mockResolvedValueOnce({
+      data: {
+        data: [
+          {
+            id: 4036,
+            name: 'FASHION & APPAREL',
+            slug: 'fashion-apparel',
+            category_type: 'fashion',
+            children: [
+              {
+                id: 4070,
+                name: "Men's Fashion",
+                slug: 'mens-fashion',
+                children: [
+                  { id: 4092, name: 'Sandals', slug: 'sandals', children: [] },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    mockGetCategoryAttributes.mockImplementation(async (catId) => {
+      if (Number(catId) === 4092) {
+        return {
+          data: {
+            data: [
+              { id: 590, name: 'sizes', input_type: 'text', is_variant: true, options: [] },
+              { id: 592, name: 'Color', input_type: 'text', is_variant: true, options: [] },
+            ],
+          },
+        };
+      }
+      return { data: { data: [] } };
+    });
+
+    mockApiGet.mockImplementation(async (url) => {
+      if (url === '/products/115') {
+        return {
+          data: {
+            data: {
+              id: 115,
+              name: "Men's Black Double Buckle Slide Sandals",
+              description: 'Sandals',
+              price: '1000.00',
+              compare_price: '1495.00',
+              stock_quantity: 0,
+              sku: '',
+              condition: 'new',
+              category_id: 4036,
+              subcategory_id: 4070,
+              product_type_id: 4092,
+              hsn_code: '6404',
+              gst_rate: 12,
+              images: [
+                { id: 355, image_url: '/uploads/products/black-1.jpeg', color: 'Black', is_primary: true },
+                { id: 356, image_url: '/uploads/products/black-2.jpeg', color: 'Black', is_primary: false },
+              ],
+              specifications: [],
+              shipping_rules: [],
+              variants: [
+                {
+                  id: 484,
+                  sku: 'VAR-1796367682274-783',
+                  price: '1000.00',
+                  compare_price: '1495.00',
+                  stock_quantity: 0,
+                  image_url: null,
+                  variant_attributes: { Color: 'Black', sizes: 'Uk 7' },
+                },
+                {
+                  id: 485,
+                  sku: 'VAR-1796367682274-532',
+                  price: '1000.00',
+                  compare_price: '1495.00',
+                  stock_quantity: 0,
+                  image_url: null,
+                  variant_attributes: { Color: 'Black', sizes: 'Uk 8' },
+                },
+              ],
+            },
+          },
+        };
+      }
+      if (url === '/seller/10') {
+        return { data: { success: true, data: { id: 10, shippingPreference: 'platform', gstType: 'gstin' } } };
+      }
+      return { data: { success: true, data: {} } };
+    });
+
+    render(
+      <Provider store={createTestStore()}>
+        <MemoryRouter initialEntries={['/products/edit/115']}>
+          <Routes>
+            <Route path="/products/edit/:id" element={<ProductForm />} />
+          </Routes>
+        </MemoryRouter>
+      </Provider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('VAR-1796367682274-783')).toBeInTheDocument();
+    });
+
+    expect(screen.getByDisplayValue('Black')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Uk 7')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Uk 8')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('VAR-1796367682274-532')).toBeInTheDocument();
+
+    const renderedImgSrcs = Array.from(document.querySelectorAll('img')).map((img) => img.getAttribute('src'));
+    expect(renderedImgSrcs).toEqual(
+      expect.arrayContaining(['/uploads/products/black-1.jpeg', '/uploads/products/black-2.jpeg'])
+    );
+  });
 });
