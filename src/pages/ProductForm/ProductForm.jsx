@@ -636,6 +636,7 @@ const ProductForm = () => {
 
   const [categories, setCategories] = useState([]);
   const [categoryAttributes, setCategoryAttributes] = useState([]);
+  const [loadedAttrKey, setLoadedAttrKey] = useState('');
   const [attributeValues, setAttributeValues] = useState({});
   const [variantAttributeValues, setVariantAttributeValues] = useState({});
   const [variants, setVariants] = useState([]);
@@ -932,14 +933,19 @@ const typeIsOthers = isOthersCat(selectedProductType);
       setNewFiles([]);
       setColorFiles({});
       setCategoryAttributes([]);
+      setLoadedAttrKey('');
       setError('');
       setNameError('');
       setLoading(false);
     }
   }, [id]);
 
+  const currentAttrKey = `${form.category_id || ''}:${form.subcategory_id || ''}:${productTypeId || ''}`;
+  const attributesReady = Boolean(form.category_id) && loadedAttrKey === currentAttrKey;
+
   useEffect(() => {
     let isCurrent = true;
+    const attrKey = `${form.category_id || ''}:${form.subcategory_id || ''}:${productTypeId || ''}`;
 
     const loadAttributes = async () => {
       // Keep existing attributes while loading.
@@ -956,6 +962,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
       if (!idsToTry.length || idsToTry.includes('other')) {
         if (isCurrent) {
           setCategoryAttributes([]);
+          setLoadedAttrKey(attrKey);
         }
         return;
       }
@@ -992,6 +999,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
         if (!isCurrent) return;
 
         setCategoryAttributes(foundAttributes);
+        setLoadedAttrKey(attrKey);
       } catch (err) {
         if (!isCurrent) return;
 
@@ -999,6 +1007,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
 
         // Don't unnecessarily destroy existing attributes
         setCategoryAttributes(prev => prev);
+        setLoadedAttrKey(attrKey);
       }
     };
 
@@ -1013,10 +1022,13 @@ const typeIsOthers = isOthersCat(selectedProductType);
     productTypeId,
   ]);
   useEffect(() => {
+    // Wait until category attributes for the active category resolve; otherwise an
+    // initial empty categoryAttributes array wipes loaded variants during edit.
+    if (!attributesReady) return;
     if (isFashionVariantCategory) return; // fashion uses colorGroups instead
     generateVariants();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [variantAttributeValues, categoryAttributes, isFashionVariantCategory]);
+  }, [variantAttributeValues, categoryAttributes, isFashionVariantCategory, attributesReady]);
 
   const handleCategorySelect = (val) => {
     setForm(prev => ({
@@ -1064,22 +1076,26 @@ const typeIsOthers = isOthersCat(selectedProductType);
   const generateVariants = () => {
     const variantAttrs = categoryAttributes.filter(a => a.is_variant);
     if (!variantAttrs.length) {
-      if (variants.length > 0) setVariants([]);
+      setVariants(prevVariants => (prevVariants.length > 0 ? [] : prevVariants));
       return;
     }
     const optionsArray = variantAttrs.map(attr => {
       const values = variantAttributeValues[attr.name] || [];
       return Array.isArray(values) && values.length > 0 ? values.map(v => ({ [attr.name]: v })) : [];
     }).filter(arr => arr.length > 0);
-    if (!optionsArray.length) { setVariants([]); return; }
+    if (!optionsArray.length) {
+      setVariants(prevVariants => (prevVariants.length > 0 ? [] : prevVariants));
+      return;
+    }
     const combinations = optionsArray.reduce((a, b) =>
       a.reduce((r, v) => r.concat(b.map(w => ({ ...v, ...w }))), [])
     );
-    const newVariants = combinations.map(combo => {
-      const existing = variants.find(v => variantAttributesMatch(v.variant_attributes, combo));
-      return existing || { sku: '', price: form.price || '', stock_quantity: 0, variant_attributes: combo };
-    });
-    setVariants(newVariants);
+    setVariants(prevVariants =>
+      combinations.map(combo => {
+        const existing = prevVariants.find(v => variantAttributesMatch(v.variant_attributes, combo));
+        return existing || { sku: '', price: form.price || '', stock_quantity: 0, variant_attributes: combo };
+      })
+    );
   };
 
   const updateVariant = (index, field, value) => {
