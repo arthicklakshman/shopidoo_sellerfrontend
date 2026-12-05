@@ -296,4 +296,75 @@ describe('ProductForm Edit Mode Variant Preservation', () => {
       expect.arrayContaining(['/uploads/products/black-1.jpeg', '/uploads/products/black-2.jpeg'])
     );
   });
+
+  it('preserves saved variants when category attribute name differs in case/alias (e.g. "Colour" vs "Color")', async () => {
+    mockGetCategoryAttributes.mockImplementation(async (catId) => {
+      if (Number(catId) === 5565) {
+        return {
+          data: {
+            data: [
+              {
+                id: 9001,
+                name: 'Colour',
+                input_type: 'select',
+                is_variant: true,
+                options: [
+                  { id: 1, value: 'Blue' },
+                  { id: 2, value: 'Red' },
+                  { id: 3, value: 'Pink' },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      return { data: { data: [] } };
+    });
+
+    render(
+      <Provider store={createTestStore()}>
+        <MemoryRouter initialEntries={['/products/edit/88']}>
+          <Routes>
+            <Route path="/products/edit/:id" element={<ProductForm />} />
+          </Routes>
+        </MemoryRouter>
+      </Provider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('VAR-BLUE-1')).toBeInTheDocument();
+    });
+
+    expect(screen.getByDisplayValue('650.00')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('1050.00')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('VAR-PINK-3')).toBeInTheDocument();
+  });
+
+  it('preserves saved variants on edit even when category attributes have no matching variant attribute', async () => {
+    mockGetCategoryAttributes.mockImplementation(async () => ({
+      data: {
+        data: [
+          { id: 9002, name: 'Material', input_type: 'text', is_variant: false, options: [] },
+        ],
+      },
+    }));
+
+    render(
+      <Provider store={createTestStore()}>
+        <MemoryRouter initialEntries={['/products/edit/88']}>
+          <Routes>
+            <Route path="/products/edit/:id" element={<ProductForm />} />
+          </Routes>
+        </MemoryRouter>
+      </Provider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('VAR-BLUE-1')).toBeInTheDocument();
+    });
+
+    expect(screen.getByDisplayValue('650.00')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('1050.00')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('VAR-RED-2')).toBeInTheDocument();
+  });
 });

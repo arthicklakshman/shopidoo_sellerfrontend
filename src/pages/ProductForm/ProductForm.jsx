@@ -190,6 +190,23 @@ const isSizeLikeAttributeName = (name) => {
   return normalized === 'size' || normalized.includes('size') || normalized.includes('age group');
 };
 
+const variantAttrKeysEquivalent = (k1, k2) => {
+  const n1 = normalizeCategoryText(k1);
+  const n2 = normalizeCategoryText(k2);
+  if (!n1 || !n2) return false;
+  if (n1 === n2) return true;
+  if (isColorAttributeName(n1) && isColorAttributeName(n2)) return true;
+  if (isSizeLikeAttributeName(n1) && isSizeLikeAttributeName(n2)) return true;
+  return false;
+};
+
+const findVariantValuesByAttrName = (attrMap, attrName) => {
+  if (!attrMap || !attrName) return [];
+  if (Array.isArray(attrMap[attrName])) return attrMap[attrName];
+  const matchedKey = Object.keys(attrMap).find(k => variantAttrKeysEquivalent(k, attrName));
+  return matchedKey && Array.isArray(attrMap[matchedKey]) ? attrMap[matchedKey] : [];
+};
+
 const getVariantValue = (variant, matcher) => {
   const attrs = variant?.variant_attributes || {};
   const predicate = typeof matcher === 'function'
@@ -202,9 +219,10 @@ const variantAttributesMatch = (a, b) => {
   const keysA = Object.keys(a || {});
   const keysB = Object.keys(b || {});
   if (keysA.length !== keysB.length) return false;
-  return keysA.every(
-    (k) => Object.prototype.hasOwnProperty.call(b, k) && String(a[k]) === String(b[k])
-  );
+  return keysA.every((kA) => {
+    const kB = keysB.find((candidate) => variantAttrKeysEquivalent(kA, candidate));
+    return Boolean(kB) && String(a[kA]) === String(b[kB]);
+  });
 };
 
 const groupFashionVariants = (flatVariants = []) => {
@@ -642,6 +660,7 @@ const ProductForm = () => {
   const [loadedAttrKey, setLoadedAttrKey] = useState('');
   const [attributeValues, setAttributeValues] = useState({});
   const [variantAttributeValues, setVariantAttributeValues] = useState({});
+  const variantInputTouchedRef = useRef(false);
   const [variants, setVariants] = useState([]);
   const [colorGroups, setColorGroups] = useState([]);
   const [customSpecs, setCustomSpecs] = useState([]);
@@ -897,11 +916,12 @@ const typeIsOthers = isOthersCat(selectedProductType);
             }, {})
           );
           if (p.variants && p.variants.length > 0) {
+            variantInputTouchedRef.current = false;
             setVariants(p.variants);
             setColorGroups(groupFashionVariants(p.variants));
             const reconstructedVariantAttrs = {};
             p.variants.forEach(v => {
-              Object.entries(v.variant_attributes).forEach(([key, val]) => {
+              Object.entries(v.variant_attributes || {}).forEach(([key, val]) => {
                 if (!reconstructedVariantAttrs[key]) reconstructedVariantAttrs[key] = new Set();
                 reconstructedVariantAttrs[key].add(val);
               });
@@ -912,6 +932,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
             });
             setVariantAttributeValues(formattedVariantAttrs);
           } else {
+            variantInputTouchedRef.current = false;
             setVariants([]);
             setColorGroups([]);
             setVariantAttributeValues({});
@@ -935,6 +956,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
       setImages([]);
       setNewFiles([]);
       setColorFiles({});
+      variantInputTouchedRef.current = false;
       setCategoryAttributes([]);
       setLoadedAttrKey('');
       setError('');
@@ -1042,6 +1064,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
       custom_subcategory: val === 'other' ? prev.custom_subcategory : '',
       custom_product_type: val === 'other' ? prev.custom_product_type : '',
     }));
+    variantInputTouchedRef.current = false;
     setCategoryAttributes([]);
     setAttributeValues({});
     setVariantAttributeValues({});
@@ -1063,12 +1086,22 @@ const typeIsOthers = isOthersCat(selectedProductType);
     setAttributeValues(prev => ({ ...prev, [String(attributeId)]: e.target.value }));
   };
 
+  const updateVariantAttributeMap = (prev, attributeName, values) => {
+    const next = {};
+    Object.keys(prev || {}).forEach((k) => {
+      if (!variantAttrKeysEquivalent(k, attributeName)) {
+        next[k] = prev[k];
+      }
+    });
+    next[attributeName] = values;
+    return next;
+  };
+
   const handleVariantAttributeChange = (attributeId, attributeName) => (e) => {
     const value = e.target.value;
-    setVariantAttributeValues(prev => ({
-      ...prev,
-      [attributeName]: typeof value === 'string' ? value.split(',') : value,
-    }));
+    variantInputTouchedRef.current = true;
+    const nextValues = typeof value === 'string' ? value.split(',') : value;
+    setVariantAttributeValues(prev => updateVariantAttributeMap(prev, attributeName, nextValues));
   };
 
   const handleCustomSpecChange = (index, field) => (e) => {
@@ -1079,15 +1112,19 @@ const typeIsOthers = isOthersCat(selectedProductType);
   const generateVariants = () => {
     const variantAttrs = categoryAttributes.filter(a => a.is_variant);
     if (!variantAttrs.length) {
-      setVariants(prevVariants => (prevVariants.length > 0 ? [] : prevVariants));
+      if (variantInputTouchedRef.current || !isEdit) {
+        setVariants(prevVariants => (prevVariants.length > 0 ? [] : prevVariants));
+      }
       return;
     }
     const optionsArray = variantAttrs.map(attr => {
-      const values = variantAttributeValues[attr.name] || [];
+      const values = findVariantValuesByAttrName(variantAttributeValues, attr.name);
       return Array.isArray(values) && values.length > 0 ? values.map(v => ({ [attr.name]: v })) : [];
     }).filter(arr => arr.length > 0);
     if (!optionsArray.length) {
-      setVariants(prevVariants => (prevVariants.length > 0 ? [] : prevVariants));
+      if (variantInputTouchedRef.current || !isEdit) {
+        setVariants(prevVariants => (prevVariants.length > 0 ? [] : prevVariants));
+      }
       return;
     }
     const combinations = optionsArray.reduce((a, b) =>
@@ -1218,7 +1255,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
 
     // ── Variant attributes (multi-select / free text) ──────────────────────
     if (attribute.is_variant) {
-      const value = variantAttributeValues[attribute.name] || [];
+      const value = findVariantValuesByAttrName(variantAttributeValues, attribute.name);
 
       // Admin configured options
       if (options.length > 0) {
@@ -1296,15 +1333,13 @@ const typeIsOthers = isOthersCat(selectedProductType);
               : value
           }
           onChange={(e) => {
+            variantInputTouchedRef.current = true;
             const values = e.target.value
               .split(',')
               .map(item => item.trim())
               .filter(Boolean);
 
-            setVariantAttributeValues(prev => ({
-              ...prev,
-              [attribute.name]: values,
-            }));
+            setVariantAttributeValues(prev => updateVariantAttributeMap(prev, attribute.name, values));
           }}
           fullWidth
           helperText="Enter multiple values separated by commas."
@@ -1619,10 +1654,9 @@ const typeIsOthers = isOthersCat(selectedProductType);
     if (e) e.preventDefault();
     setFieldErrors({});
     const flattenedFashionVariants = buildFashionVariants();
-    const hasVariantAttributesConfigured = categoryAttributes.some(a => a.is_variant);
     const submittedVariants = isFashionVariantCategory
       ? (colorGroups.length > 0 ? flattenedFashionVariants : [])
-      : (hasVariantAttributesConfigured && variants.length > 0 ? variants : []);
+      : (variants.length > 0 ? variants : []);
     const totalColorFiles = Object.values(colorFiles).reduce((sum, f) => sum + f.length, 0);
 
     // Generic (non-fashion) variants can carry their own image_url, uploaded
@@ -2187,6 +2221,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
                               }));
 
                               // Clear attributes belonging to previous selection
+                              variantInputTouchedRef.current = false;
                               setCategoryAttributes([]);
                               setAttributeValues({});
                               setVariantAttributeValues({});
@@ -2220,6 +2255,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
                               setProductTypeId(val);
                               setForm(prev => ({ ...prev, custom_product_type: '' }));
                               // Clear old attributes/variants
+                              variantInputTouchedRef.current = false;
                               setCategoryAttributes([]);
                               setAttributeValues({});
                               setVariantAttributeValues({});
