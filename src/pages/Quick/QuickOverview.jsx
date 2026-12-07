@@ -13,6 +13,7 @@ import { showToast } from '../../features/ui/uiSlice';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { quickService } from '../../services/quick.service';
 import { StatCard, DateRangeButton, defaultRange, formatShortINR } from './quickUi';
+import useLiveRefresh from '../../hooks/useLiveRefresh';
 
 const CARDS = [
   { key: 'orders', label: 'QUICK orders', icon: ShoppingBagOutlinedIcon, tone: 'purple' },
@@ -30,12 +31,14 @@ const QuickOverview = () => {
   const [range, setRange] = useState(defaultRange);
   const [data, setData] = useState(null);
 
+  const [liveTick, setLiveTick] = useState(0);
+  useLiveRefresh(['quick_new_order', 'quick_product', 'low_stock', 'order_status_update', 'order_delivered'], () => setLiveTick((t) => t + 1));
   useEffect(() => {
-    setData(null);
+    if (!liveTick) setData(null); // live refreshes update quietly
     quickService.dashboard(range)
       .then(({ data: res }) => setData(res.data))
       .catch((err) => dispatch(showToast({ message: getErrorMessage(err), severity: 'error' })));
-  }, [range.from, range.to]);
+  }, [range.from, range.to, liveTick]);
 
   return (
     <Box>
@@ -73,7 +76,7 @@ const QuickOverview = () => {
           <Typography sx={{ flex: 1, fontSize: 14 }}>
             {data.inventory.out_of_stock} product(s) are out of QUICK stock and {data.inventory.low_stock} are running low. Customers can't order them on QUICK.
           </Typography>
-          <Button onClick={() => navigate('/quick/inventory')} sx={{ textTransform: 'none', fontWeight: 600 }}>Fix stock</Button>
+          <Button onClick={() => navigate('/quick/inventory')} sx={{ textTransform: 'none', fontWeight: 600, color: '#0B8457', '&:hover': { bgcolor: 'rgba(15, 185, 177, 0.08)' } }}>Fix stock</Button>
         </Card>
       )}
 

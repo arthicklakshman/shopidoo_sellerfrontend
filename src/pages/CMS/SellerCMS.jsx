@@ -58,6 +58,26 @@ const BTN_STYLE = {
   },
 };
 
+// Shopidoo green for focused fields and dropdown options
+const GREEN_FIELDS_SX = {
+  '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: '#0FB9B1' },
+  '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#0B8457' },
+  '& .MuiInputLabel-root.Mui-focused': { color: '#0B8457' },
+  '& .Mui-focused .MuiSelect-icon': { color: '#0FB9B1' },
+};
+const GREEN_MENU_PROPS = {
+  slotProps: {
+    paper: {
+      sx: {
+        '& .MuiMenuItem-root:hover': { bgcolor: 'rgba(15, 185, 177, 0.12)' },
+        '& .MuiMenuItem-root.Mui-selected': { bgcolor: 'rgba(15, 185, 177, 0.18)', color: '#0B8457', fontWeight: 700 },
+        '& .MuiMenuItem-root.Mui-selected:hover': { bgcolor: 'rgba(15, 185, 177, 0.26)' },
+        '& .MuiMenuItem-root.Mui-focusVisible': { bgcolor: 'rgba(15, 185, 177, 0.12)' },
+      },
+    },
+  },
+};
+
 const LOCATION_OPTIONS = ["brand_store", "store_top", "top_of_second_image"];
 
 const LOCATION_LABELS = {
@@ -451,7 +471,7 @@ const SellerCMS = () => {
       </Card>
 
       {/* ── Add / Edit Dialog ── */}
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
+      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth PaperProps={{ sx: GREEN_FIELDS_SX }}>
         <DialogTitle sx={{ fontWeight: 700, pb: 1 }}>
           {editingBanner ? "Edit Banner" : "Add New Banner"}
         </DialogTitle>
@@ -472,7 +492,7 @@ const SellerCMS = () => {
 
 
           <TextField
-            fullWidth label="Banner Title" margin="dense" size="small"
+            fullWidth label="Banner Title" margin="dense" size="small" autoComplete="off"
             value={form.title}
             onChange={(e) => setForm({ ...form, title: e.target.value })}
           />
@@ -480,6 +500,7 @@ const SellerCMS = () => {
           <TextField
             fullWidth label="Location" margin="dense"
             select
+            SelectProps={{ MenuProps: GREEN_MENU_PROPS }}
             value={form.location || ""}
             onChange={handleLocationChange}
           >
@@ -490,7 +511,7 @@ const SellerCMS = () => {
           </TextField>
 
           <TextField
-            fullWidth label="Category" margin="dense"
+            fullWidth label="Category" margin="dense" autoComplete="off"
             placeholder="Example: mobile, bottle, laptop"
             value={form.category}
             onChange={(e) => setForm({ ...form, category: e.target.value })}
@@ -501,6 +522,7 @@ const SellerCMS = () => {
             select
             label="Status"
             margin="dense"
+            SelectProps={{ MenuProps: GREEN_MENU_PROPS }}
             value={form.status || "active"}
             onChange={(e) => setForm({ ...form, status: e.target.value })}
           >

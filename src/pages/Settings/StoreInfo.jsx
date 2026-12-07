@@ -32,14 +32,16 @@ const StyledInputLabel = ({ children }) => (
     </InputLabel>
 );
 
+const GREEN_MENU_SX = { '& .MuiMenuItem-root:hover, & .MuiAutocomplete-option:hover': { bgcolor: 'rgba(15, 185, 177, 0.12)' }, '& .MuiMenuItem-root.Mui-selected, & .MuiAutocomplete-option[aria-selected="true"]': { bgcolor: 'rgba(15, 185, 177, 0.18)', color: '#0B8457', fontWeight: 700 }, '& .MuiMenuItem-root.Mui-selected:hover, & .MuiAutocomplete-option[aria-selected="true"]:hover': { bgcolor: 'rgba(15, 185, 177, 0.26)' }, '& .MuiAutocomplete-option.Mui-focused, & .MuiMenuItem-root.Mui-focusVisible': { bgcolor: 'rgba(15, 185, 177, 0.12)' } };
+
 const getCustomInputStyles = (isEditing) => ({
     backgroundColor: 'action.hover',
     borderRadius: '8px',
     '& .MuiOutlinedInput-notchedOutline': { border: isEditing ? '1px solid' : 'none', borderColor: 'divider' },
-    '&:hover .MuiOutlinedInput-notchedOutline': { border: isEditing ? '1px solid' : 'none', borderColor: 'primary.main' },
+    '&:hover .MuiOutlinedInput-notchedOutline': { border: isEditing ? '1px solid' : 'none', borderColor: '#0B8457' },
     '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
         border: isEditing ? '1px solid' : 'none',
-        borderColor: 'primary.main'
+        borderColor: '#0FB9B1'
     },
     '& .MuiOutlinedInput-input': {
         padding: '10px 14px',
@@ -288,11 +290,12 @@ export default function StoreInfo() {
                                 value={form.categories || []}
                                 onChange={handleCategoryChange}
                                 input={<OutlinedInput sx={getCustomInputStyles(isEditing)} />}
+                                MenuProps={{ slotProps: { paper: { sx: GREEN_MENU_SX } } }}
                                 renderValue={(selected) => (selected || []).join(', ')}
                             >
                                 {(Array.isArray(allCategories) ? allCategories : []).map((cat) => (
                                     <MenuItem key={cat.id} value={cat.name}>
-                                        <Checkbox checked={(form.categories || []).indexOf(cat.name) > -1} />
+                                        <Checkbox checked={(form.categories || []).indexOf(cat.name) > -1} sx={{ '&.Mui-checked': { color: '#0FB9B1' } }} />
                                         <ListItemText primary={cat.name} />
                                     </MenuItem>
                                 ))}
@@ -330,7 +333,7 @@ export default function StoreInfo() {
                             {isEditing && (
                                 <>
                                     <input type="file" accept="image/*" id="logoUpload" hidden onChange={handleLogoChange} />
-                                    <Button component="label" htmlFor="logoUpload">Upload</Button>
+                                    <Button component="label" htmlFor="logoUpload" sx={{ color: '#0B8457', fontWeight: 600, textTransform: 'none', '&:hover': { bgcolor: 'rgba(15, 185, 177, 0.08)' } }}>Upload</Button>
                                 </>
                             )}
                         </Box>
@@ -349,7 +352,7 @@ export default function StoreInfo() {
                                         <Radio
                                             value="platform"
                                             disabled={!isEditing}
-                                            sx={{ mt: -0.5, color: '#d1d5db', '&.Mui-checked': { color: '#ca8a04' } }}
+                                            sx={{ mt: -0.5, color: '#d1d5db', '&.Mui-checked': { color: '#0FB9B1' } }}
                                         />
                                         <Box>
                                             <Typography sx={{ fontSize: '14px', fontWeight: 600, color: 'text.primary', mb: 0.5 }}>
@@ -364,7 +367,7 @@ export default function StoreInfo() {
                                         <Radio
                                             value="self"
                                             disabled={!isEditing}
-                                            sx={{ mt: -0.5, color: '#d1d5db', '&.Mui-checked': { color: '#ca8a04' } }}
+                                            sx={{ mt: -0.5, color: '#d1d5db', '&.Mui-checked': { color: '#0FB9B1' } }}
                                         />
                                         <Box sx={{ flex: 1 }}>
                                             <Typography sx={{ fontSize: '14px', fontWeight: 600, color: 'text.primary', mb: 0.5 }}>

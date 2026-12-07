@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Box, Grid, Card, CardContent, Typography, TextField, Button,
@@ -97,13 +97,17 @@ const emptyForm = {
 };
 
 const MAX_PRODUCT_IMAGES = 6;
+// Opens straight below the field, left edge aligned with the field (not pushed to the right).
+// MUI sizes the menu from the field's un-zoomed width, which made it wider than the field and
+// clamped it to the right side of the screen, so the width is left to the options instead.
 const menuPropsDownward = {
-  anchorOrigin: { vertical: 'bottom', horizontal: 'right' },
+  anchorOrigin: { vertical: 'bottom', horizontal: 'left' },
   transformOrigin: { vertical: 'top', horizontal: 'left' },
   disableScrollLock: true,
   slotProps: {
     paper: {
       style: { maxHeight: 300, marginTop: 4 },
+      sx: { minWidth: '220px !important', width: 'max-content', maxWidth: 360 },
     },
   },
 };
@@ -489,6 +493,30 @@ export const getCachedSellerGstType = (sellerId) => {
 };
 
 const ProductForm = () => {
+  const categoryBoxRef = useRef(null);
+
+  // Enter key saves the product (same as clicking Update / Create Product). Works from any normal field, or when nothing is focused.
+  const submitRef = useRef(null);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+      const t = e.target;
+      if (t && t.closest && t.closest('[role="dialog"], [role="listbox"], [role="menu"]')) return; // pop-ups handle Enter themselves
+      const tag = t?.tagName;
+      if (tag === 'TEXTAREA' || tag === 'BUTTON' || tag === 'A' || tag === 'SELECT') return;
+      if (tag === 'INPUT') {
+        if (['checkbox', 'radio', 'file', 'button', 'submit'].includes(t.type)) return;
+        if (t.getAttribute('role') === 'combobox' || t.getAttribute('aria-autocomplete')) return; // dropdown search boxes
+      } else if (tag && tag !== 'BODY' && !t.closest('form')) {
+        return;
+      }
+      e.preventDefault();
+      if (submitRef.current) submitRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const [categoryOpen, setCategoryOpen] = useState(false);
   const { id } = useParams();
   const isEdit = !!id;
   const navigate = useNavigate();
@@ -1660,6 +1688,8 @@ const typeIsOthers = isOthersCat(selectedProductType);
 
   const deliverySummary = getDeliverySummary(form);
 
+  submitRef.current = () => { if (!saving) handleSubmit(); };
+
   return (
     <Box>
       {/* Header */}
@@ -1840,6 +1870,19 @@ const typeIsOthers = isOthersCat(selectedProductType);
   fullWidth
   openOnFocus
   autoHighlight
+  ref={categoryBoxRef}
+  onOpen={() => setCategoryOpen(true)}
+  onClose={() => setCategoryOpen(false)}
+  slotProps={{
+    popper: {
+      placement: 'bottom-start',
+      modifiers: [
+        { name: 'flip', enabled: false },
+        { name: 'preventOverflow', enabled: false },
+      ],
+      style: { width: categoryOpen ? categoryBoxRef.current?.getBoundingClientRect().width : undefined, zIndex: 1400 },
+    },
+  }}
   options={categoryOptions}
   getOptionLabel={(opt) => opt?.name || ''}
   isOptionEqualToValue={(opt, val) => String(opt.id) === String(val.id)}

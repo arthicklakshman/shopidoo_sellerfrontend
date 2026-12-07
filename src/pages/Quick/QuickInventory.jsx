@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import QuickGate from '../../components/QuickGate/QuickGate';
 import { useDispatch } from 'react-redux';
 import {
   Avatar, Box, Button, Card, Chip, Grid, InputAdornment, Skeleton, Stack, Table, TableBody, TableCell,
@@ -13,11 +14,26 @@ import { showToast } from '../../features/ui/uiSlice';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { quickService } from '../../services/quick.service';
 import { EmptyRow } from './quickUi';
+import useLiveRefresh from '../../hooks/useLiveRefresh';
 
 const STATUS = {
   in_stock: { label: 'In Stock', color: 'success' },
   low_stock: { label: 'Low Stock', color: 'warning' },
   out_of_stock: { label: 'Out of Stock', color: 'error' },
+};
+
+const GREEN_FOCUS = {
+  '& .MuiOutlinedInput-root': {
+    '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#0B8457' },
+    '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: '#0FB9B1' },
+  },
+};
+
+const GREEN_TEXT_BTN = {
+  textTransform: 'none',
+  fontWeight: 600,
+  color: '#0B8457',
+  '&:hover': { bgcolor: 'rgba(15, 185, 177, 0.08)' },
 };
 
 const Stat = ({ label, value, icon: Icon, color }) => (
@@ -30,7 +46,7 @@ const Stat = ({ label, value, icon: Icon, color }) => (
   </Card>
 );
 
-const QuickInventory = () => {
+const QuickInventoryInner = () => {
   const dispatch = useDispatch();
   const [data, setData] = useState({ products: [], totals: {} });
   const [loading, setLoading] = useState(true);
@@ -46,6 +62,7 @@ const QuickInventory = () => {
       .finally(() => setLoading(false));
   };
   useEffect(load, []);
+  useLiveRefresh(['quick_new_order', 'quick_product', 'low_stock'], load); // stock changes appear without a page refresh
 
   const save = async (p, value) => {
     const qty = Number(value);
@@ -92,25 +109,26 @@ const QuickInventory = () => {
         <Box sx={{ p: 2 }}>
           <TextField size="small" fullWidth placeholder="Search products..." value={search} onChange={(e) => setSearch(e.target.value)}
             InputProps={{ startAdornment: <InputAdornment position="start"><SearchRoundedIcon fontSize="small" /></InputAdornment> }}
-            sx={{ maxWidth: 360, '& .MuiOutlinedInput-root': { borderRadius: '10px' } }} />
+            sx={{ maxWidth: 360, ...GREEN_FOCUS, '& .MuiOutlinedInput-root': { borderRadius: '10px', ...GREEN_FOCUS['& .MuiOutlinedInput-root'] } }} />
         </Box>
         <TableContainer>
           <Table sx={{ minWidth: 820 }}>
             <TableHead>
               <TableRow>
-                {['Product', 'Main inventory', 'QUICK stock', 'Unallocated', 'Status', 'Update QUICK stock'].map((h) => (
+                {['S.No.', 'Product', 'Main inventory', 'QUICK stock', 'Unallocated', 'Status', 'Update QUICK stock'].map((h) => (
                   <TableCell key={h} sx={{ fontWeight: 700, color: 'text.secondary', fontSize: 13 }}>{h}</TableCell>
                 ))}
               </TableRow>
             </TableHead>
             <TableBody>
               {loading ? Array.from({ length: 4 }).map((_, i) => (
-                <TableRow key={i}>{Array.from({ length: 6 }).map((__, j) => <TableCell key={j}><Skeleton height={28} /></TableCell>)}</TableRow>
-              )) : rows.map((p) => {
+                <TableRow key={i}>{Array.from({ length: 7 }).map((__, j) => <TableCell key={j}><Skeleton height={28} /></TableCell>)}</TableRow>
+              )) : rows.map((p, i) => {
                 const value = edits[p.id] ?? p.quick_stock;
                 const changed = String(value) !== String(p.quick_stock);
                 return (
                   <TableRow key={p.id}>
+                    <TableCell sx={{ color: 'text.secondary', fontWeight: 500, whiteSpace: 'nowrap' }}>{i + 1}</TableCell>
                     <TableCell>
                       <Stack direction="row" spacing={1.25} alignItems="center">
                         <Avatar variant="rounded" src={p.image} sx={{ width: 36, height: 36 }}>{p.name?.[0]}</Avatar>
@@ -126,7 +144,7 @@ const QuickInventory = () => {
                     <TableCell><Chip size="small" label={STATUS[p.stock_status].label} color={STATUS[p.stock_status].color} sx={{ fontWeight: 600 }} /></TableCell>
                     <TableCell>
                       <Stack direction="row" spacing={1}>
-                        <TextField size="small" type="number" value={value} sx={{ width: 100 }}
+                        <TextField size="small" type="number" value={value} sx={{ width: 100, ...GREEN_FOCUS }}
                           inputProps={{ min: 0, max: p.stock_quantity }}
                           onChange={(e) => setEdits((s) => ({ ...s, [p.id]: e.target.value }))}
                           onKeyDown={(e) => { if (e.key === 'Enter' && changed) save(p, value); }} />
@@ -134,7 +152,7 @@ const QuickInventory = () => {
                           sx={{ textTransform: 'none', fontWeight: 600, color: '#000', boxShadow: 'none', background: 'linear-gradient(90deg, #0FB9B1 12%, #0B8457 88%)' }}>
                           Update
                         </Button>
-                        <Button size="small" sx={{ textTransform: 'none' }} disabled={busyId === p.id || p.quick_stock === p.stock_quantity}
+                        <Button size="small" sx={GREEN_TEXT_BTN} disabled={busyId === p.id || p.quick_stock === p.stock_quantity}
                           onClick={() => save(p, p.stock_quantity)}>
                           Use all
                         </Button>
@@ -173,5 +191,11 @@ const QuickInventory = () => {
     </Box>
   );
 };
+
+const QuickInventory = () => (
+  <QuickGate>
+    <QuickInventoryInner />
+  </QuickGate>
+);
 
 export default QuickInventory;

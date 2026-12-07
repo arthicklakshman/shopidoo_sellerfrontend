@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useTheme, alpha } from '@mui/material';
-import { Box, Card, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography, MenuItem, Select, Pagination, FormControl, TextField, CircularProgress, Menu, Alert } from '@mui/material';
+import { Box, Card, Tab, Tabs, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography, MenuItem, Select, Pagination, FormControl, TextField, CircularProgress, Menu, Alert } from '@mui/material';
 import { sellerService } from '../../services/seller.service';
+import useLiveRefresh from '../../hooks/useLiveRefresh';
 import { shipmentService } from '../../services/shipment.service';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { formatDate } from '../../utils/formatDate';
@@ -40,6 +41,20 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 
+
+// Status tabs: New first, All last. "New" = confirmed orders that still need action.
+const ORDER_TABS = [
+  { value: 'confirmed', label: 'New' },
+  { value: 'packed', label: 'Packed' },
+  { value: 'ready_to_ship', label: 'Ready to Ship' },
+  { value: 'shipped', label: 'Shipped' },
+  { value: 'in_transit', label: 'In Transit' },
+  { value: 'out_for_delivery', label: 'Out for Delivery' },
+  { value: 'delivered', label: 'Delivered' },
+  { value: 'cancelled', label: 'Cancelled' },
+  { value: 'return_requested', label: 'Returns' },
+  { value: '', label: 'All' },
+];
 
 const ALLOWED_STATUSES = ['pending', 'confirmed', 'packed', 'ready_to_ship', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded', 'returned', 'return_requested', 'replacement_sent'];
 
@@ -876,7 +891,7 @@ const Orders = () => {
   const [orders, setOrders] = useState([]);
   const [pagination, setPagination] = useState({});
   const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('confirmed'); // opens on New orders
   const [sortFilter, setSortFilter] = useState('newest');
   const [yearFilter, setYearFilter] = useState('');
   const [monthFilter, setMonthFilter] = useState('');
@@ -904,8 +919,8 @@ const Orders = () => {
       .finally(() => setAnalyticsLoading(false));
   };
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent) => {
+    if (silent !== true) setLoading(true); // background refresh keeps the table visible
     loadAnalytics();
     try {
       const { data } = await sellerService.getOrders({
@@ -953,6 +968,9 @@ const Orders = () => {
     load();
   }, [page, statusFilter, sortFilter, yearFilter, monthFilter, dateFilter]);
 
+
+  // Live refresh when a new order / status change arrives over the socket
+  useLiveRefresh([], load); // any notification refreshes the page
   const handleStatusChange = async (itemId, status) => {
     try {
       await sellerService.updateOrderItemStatus(itemId, status);
@@ -1019,25 +1037,17 @@ const Orders = () => {
         </Grid>
       </Grid>
 
-      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, justifyContent: 'flex-end', gap: 2, mb: 2 }}>
-        <FormControl size="small" sx={{ width: { xs: '100%', md: 'auto' } }}>
-          <Select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            displayEmpty
-            sx={{ minWidth: 140, bgcolor: 'action.hover' }}
-          >
-            <MenuItem value="">All Status</MenuItem>
-            {ALLOWED_STATUSES.map((status) => (
-              <MenuItem key={status} value={status} sx={{ textTransform: 'capitalize' }}>
-                {status}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
+      <Tabs
+        value={statusFilter}
+        onChange={(_, v) => { setStatusFilter(v); setPage(1); }}
+        variant="scrollable"
+        scrollButtons="auto"
+        sx={{ mb: 2, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { textTransform: 'none', fontWeight: 600, minHeight: 44, minWidth: 'auto', px: 2 }, '& .Mui-selected': { color: '#0B8457 !important' }, '& .MuiTabs-indicator': { display: 'none' }, '& .MuiTab-root.Mui-selected': { boxShadow: `inset 0 -2px 0 #0FB9B1` } }}
+      >
+        {ORDER_TABS.map((t) => <Tab key={t.value || 'all'} value={t.value} label={t.label} />)}
+      </Tabs>
+
+      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, justifyContent: 'flex-start', flexWrap: 'wrap', alignItems: { xs: 'stretch', md: 'center' }, gap: 1.5, mb: 2 }}>
 
         <FormControl size="small" sx={{ width: { xs: '100%', md: 'auto' } }}>
           <Select

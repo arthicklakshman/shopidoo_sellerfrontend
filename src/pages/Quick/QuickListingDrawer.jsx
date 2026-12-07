@@ -8,7 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import {
   Alert, Autocomplete, Avatar, Box, Button, Checkbox, CircularProgress, Drawer, Grid, IconButton,
-  InputAdornment, Stack, TextField, Typography,
+  InputAdornment, Stack, Switch, TextField, Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
@@ -21,6 +21,8 @@ import CheckIcon from '@mui/icons-material/Check';
 import { showToast } from '../../features/ui/uiSlice';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { quickService } from '../../services/quick.service';
+import api from '../../services/api';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { formatINR } from './quickUi';
 
 // Seller panel brand colour (teal) to match the seller Figma
@@ -65,14 +67,28 @@ const QuickListingDrawer = ({ open, onClose, onSaved, products, initialProductId
   const [form, setForm] = useState(emptyForm);
   const [areas, setAreas] = useState([]);
   const [config, setConfig] = useState(null);
+  const [cfgAreaIds, setCfgAreaIds] = useState(null); // areas chosen in the seller's Shipping Configuration (null = not loaded)
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  const loadAreas = () => Promise.all([quickService.areas(), quickService.config(), api.get('/quick/seller/status')])
+    .then(([a, c, st]) => {
+      setAreas(a.data.data || []);
+      setConfig(c.data.data);
+      setCfgAreaIds((st.data?.data?.default_area_ids || []).map(Number));
+    })
+    .catch((err) => setError(getErrorMessage(err)));
+
+  // the seller edited his Shipping Configuration: reload the areas shown here
+  useEffect(() => {
+    if (!open) return undefined;
+    window.addEventListener('quick-status-changed', loadAreas);
+    return () => window.removeEventListener('quick-status-changed', loadAreas);
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
-    Promise.all([quickService.areas(), quickService.config()])
-      .then(([a, c]) => { setAreas(a.data.data || []); setConfig(c.data.data); })
-      .catch((err) => setError(getErrorMessage(err)));
+    loadAreas();
     setProductId(initialProductId || null);
     setError('');
   }, [open, initialProductId]);
@@ -93,6 +109,16 @@ const QuickListingDrawer = ({ open, onClose, onSaved, products, initialProductId
       quick_seller_delivery_charge: product.quick_seller_delivery_charge ?? '',
     });
   }, [product]);
+
+  // Only the areas from the Shipping Configuration are offered here. A product with no areas yet gets all of them.
+  const shownAreas = cfgAreaIds && cfgAreaIds.length ? areas.filter((a) => cfgAreaIds.includes(a.id)) : areas;
+  useEffect(() => {
+    if (!cfgAreaIds || !cfgAreaIds.length) return;
+    setForm((f) => {
+      const kept = (f.quick_service_area_ids || []).filter((id) => cfgAreaIds.includes(id));
+      return { ...f, quick_service_area_ids: kept.length ? kept : cfgAreaIds };
+    });
+  }, [product, cfgAreaIds]);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const quickOn = form.listing_channel !== 'shopidoo';
@@ -263,12 +289,18 @@ const QuickListingDrawer = ({ open, onClose, onSaved, products, initialProductId
               </Grid>
             </Step>
 
-            <Step n={4} title="QUICK delivery areas" subtitle="Select from admin-approved service areas.">
-              {areas.length === 0 ? (
+            <Step n={4} title="QUICK delivery areas" subtitle="The areas from your Shipping Configuration.">
+              <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
+                <Button size="small" startIcon={<EditOutlinedIcon sx={{ fontSize: 16 }} />} onClick={() => window.dispatchEvent(new Event('quick-open-shipping-setup'))}
+                  sx={{ textTransform: 'none', fontWeight: 600, color: TEAL }}>
+                  Edit
+                </Button>
+              </Box>
+              {shownAreas.length === 0 ? (
                 <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>No active service areas yet. Shopidoo will add them soon.</Typography>
               ) : (
                 <Grid container spacing={1}>
-                  {areas.map((a) => {
+                  {shownAreas.map((a) => {
                     const on = form.quick_service_area_ids.includes(a.id);
                     return (
                       <Grid item xs={12} sm={6} key={a.id}>
@@ -293,15 +325,29 @@ const QuickListingDrawer = ({ open, onClose, onSaved, products, initialProductId
                   })}
                 </Grid>
               )}
-              <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 1.25 }}>Service areas are managed by Shopidoo admin and cannot be edited here.</Typography>
+              <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 1.25 }}>These areas come from your Shipping Configuration. Use Edit to change them. The areas in your Shipping Configuration change too.</Typography>
             </Step>
 
-            {config?.seller_shipping_enabled && (
-              <Step n={5} title="Your delivery charge (optional)" subtitle="Leave empty to use Shopidoo platform shipping. Customers are never charged both.">
-                <TextField label="Delivery charge per order" type="number" value={form.quick_seller_delivery_charge}
-                  onChange={set('quick_seller_delivery_charge')} InputProps={rupee} sx={{ ...fieldSx, width: 240 }} />
-              </Step>
-            )}
+            <Step n={5} title="Shipping & delivery" subtitle="Free delivery for this product, or your default delivery fees.">
+              {(() => {
+                const free = String(form.quick_seller_delivery_charge) === '0';
+                const canSet = !!config?.seller_shipping_enabled;
+                return (
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, p: 1.5, borderRadius: '10px', border: 1, borderColor: free ? TEAL : 'divider', bgcolor: free ? TEAL_SOFT : 'background.paper' }}>
+                    <Box>
+                      <Typography sx={{ fontSize: 14, fontWeight: 700 }}>Free delivery</Typography>
+                      <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
+                        {!canSet
+                          ? 'Delivery fees are set by Shopidoo right now (seller shipping is off).'
+                          : free ? 'ON: customers pay no delivery fee for this product.' : 'OFF: default delivery fees from your QUICK shipping setup apply.'}
+                      </Typography>
+                    </Box>
+                    <Switch checked={free && canSet} disabled={!canSet}
+                      onChange={(e) => setForm((f) => ({ ...f, quick_seller_delivery_charge: e.target.checked ? '0' : '' }))} />
+                  </Box>
+                );
+              })()}
+            </Step>
           </>
         )}
 

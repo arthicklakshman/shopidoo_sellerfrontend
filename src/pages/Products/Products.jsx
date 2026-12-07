@@ -360,9 +360,10 @@ const Products = () => {
         </Typography>
         <Box
           sx={{
-            position: 'absolute',
+            position: { xs: 'static', sm: 'absolute' },
             top: 20,
             right: 24,
+            mt: { xs: 1.5, sm: 0 },
             display: 'flex',
             alignItems: 'center',
             gap: 1,
@@ -391,6 +392,25 @@ const Products = () => {
           bgcolor: 'background.paper',
         }}
       >
+        <Box sx={{ display: 'flex', gap: 0.5, px: { xs: 1, md: 2 }, pt: 0.5, borderBottom: 1, borderColor: 'divider', overflowX: 'auto' }}>
+          {[{ v: '', l: 'All' }, ...PRODUCT_STATUSES.map((s) => ({ v: s, l: STATUS_STYLES[s].label }))].map((t) => (
+            <Box
+              key={t.v || 'all'}
+              role="button"
+              tabIndex={0}
+              onClick={() => startTransition(() => { setStatusFilter(t.v); setPage(1); })}
+              sx={{
+                px: 2.25, py: 1.4, fontSize: 13.5, cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none',
+                fontWeight: statusFilter === t.v ? 700 : 500,
+                color: statusFilter === t.v ? 'text.primary' : 'text.secondary',
+                boxShadow: statusFilter === t.v ? 'inset 0 -2px 0 #0B8457' : 'none',
+                '&:hover': { color: 'text.primary' },
+              }}
+            >
+              {t.l}
+            </Box>
+          ))}
+        </Box>
         <Box
           sx={{
             px: { xs: 2, md: 3 },
@@ -471,35 +491,6 @@ const Products = () => {
                 <MenuItem value="">All Categories</MenuItem>
                 {categoryFilterOptions.map((category) => (
                   <MenuItem key={category.id} value={category.id}>{category.name}</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-
-            <FormControl size="small" sx={{ minWidth: { xs: '100%', md: 150 } }}>
-              <Select
-                value={statusFilter}
-                displayEmpty
-                onChange={(event) => {
-                  startTransition(() => {
-                    setStatusFilter(event.target.value);
-                    setPage(1);
-                  });
-                }}
-                sx={{
-                  height: 40,
-                  borderRadius: '8px',
-                  bgcolor: 'background.default',
-                  color: 'text.primary',
-                  fontSize: 13,
-                  '& .MuiSelect-select': { py: 1 },
-                  '& fieldset': { borderColor: 'divider' },
-                }}
-              >
-                <MenuItem value="">All Status</MenuItem>
-                {PRODUCT_STATUSES.map((status) => (
-                  <MenuItem key={status} value={status}>
-                    {STATUS_STYLES[status].label}
-                  </MenuItem>
                 ))}
               </Select>
             </FormControl>

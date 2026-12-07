@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import QuickGate from '../../components/QuickGate/QuickGate';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import {
@@ -14,6 +15,7 @@ import { getErrorMessage } from '../../utils/getErrorMessage';
 import { quickService } from '../../services/quick.service';
 import { formatINR, ToneChip, EmptyRow } from './quickUi';
 import QuickListingDrawer from './QuickListingDrawer';
+import useLiveRefresh from '../../hooks/useLiveRefresh';
 
 const TEAL = '#0B8457';
 const head = { fontSize: 12, fontWeight: 600, color: 'text.secondary', py: 1.5, whiteSpace: 'nowrap' };
@@ -24,7 +26,7 @@ const CHANNEL = {
   both: { label: 'Both channels', tone: 'teal' },
 };
 
-const QuickProducts = () => {
+const QuickProductsInner = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -42,6 +44,8 @@ const QuickProducts = () => {
       .catch((err) => dispatch(showToast({ message: getErrorMessage(err), severity: 'error' })))
       .finally(() => setLoading(false));
   };
+
+  useLiveRefresh(['quick_product', 'product_status', 'quick_new_order'], load); // new / changed products appear without a page refresh
 
   // ?enable=<productId> — arriving from the full product form after "Create new product"
   useEffect(() => {
@@ -117,16 +121,17 @@ const QuickProducts = () => {
           <Table sx={{ minWidth: 960 }}>
             <TableHead>
               <TableRow>
-                {['Product', 'Normal price', 'QUICK price', 'Stock', 'Channel', 'Delivery areas', 'Approval', ''].map((h) => <TableCell key={h} sx={head}>{h}</TableCell>)}
+                {['S.No.', 'Product', 'Normal price', 'QUICK price', 'Stock', 'Channel', 'Delivery areas', 'Approval', ''].map((h) => <TableCell key={h} sx={head}>{h}</TableCell>)}
               </TableRow>
             </TableHead>
             <TableBody>
               {loading ? Array.from({ length: 5 }).map((_, i) => (
-                <TableRow key={i}>{Array.from({ length: 8 }).map((__, j) => <TableCell key={j}><Skeleton height={28} /></TableCell>)}</TableRow>
-              )) : rows.map((p) => {
+                <TableRow key={i}>{Array.from({ length: 9 }).map((__, j) => <TableCell key={j}><Skeleton height={28} /></TableCell>)}</TableRow>
+              )) : rows.map((p, i) => {
                 const onQuick = p.listing_channel !== 'shopidoo';
                 return (
                   <TableRow key={p.id} hover>
+                    <TableCell sx={{ color: 'text.secondary', fontWeight: 500, whiteSpace: 'nowrap' }}>{i + 1}</TableCell>
                     <TableCell sx={{ maxWidth: 260 }}>
                       <Stack direction="row" spacing={1.25} alignItems="center">
                         <Avatar variant="rounded" src={p.image} sx={{ width: 40, height: 40, bgcolor: 'action.hover' }}>{p.name?.[0]}</Avatar>
@@ -193,5 +198,11 @@ const QuickProducts = () => {
     </Box>
   );
 };
+
+const QuickProducts = () => (
+  <QuickGate>
+    <QuickProductsInner />
+  </QuickGate>
+);
 
 export default QuickProducts;

@@ -62,16 +62,17 @@ const QuickReturns = () => {
           <Table sx={{ minWidth: 880 }}>
             <TableHead>
               <TableRow>
-                {['Product', 'Customer', 'PIN', 'Return amount', 'Type', 'Reason', 'Status', 'Date'].map((h) => (
+                {['S.No.', 'Product', 'Customer', 'PIN', 'Return amount', 'Type', 'Reason', 'Status', 'Date'].map((h) => (
                   <TableCell key={h} sx={{ fontSize: 12, fontWeight: 600, color: 'text.secondary' }}>{h}</TableCell>
                 ))}
               </TableRow>
             </TableHead>
             <TableBody>
               {loading ? Array.from({ length: 3 }).map((_, i) => (
-                <TableRow key={i}>{Array.from({ length: 8 }).map((__, j) => <TableCell key={j}><Skeleton height={28} /></TableCell>)}</TableRow>
-              )) : rows.map((r) => (
+                <TableRow key={i}>{Array.from({ length: 9 }).map((__, j) => <TableCell key={j}><Skeleton height={28} /></TableCell>)}</TableRow>
+              )) : rows.map((r, i) => (
                 <TableRow key={r.id} hover>
+                  <TableCell sx={{ color: 'text.secondary', fontWeight: 500, whiteSpace: 'nowrap' }}>{i + 1}</TableCell>
                   <TableCell>
                     <Stack direction="row" spacing={1.25} alignItems="center">
                       <Avatar variant="rounded" src={r.product.image} sx={{ width: 36, height: 36 }}>{r.product.name?.[0]}</Avatar>

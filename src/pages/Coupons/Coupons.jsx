@@ -25,6 +25,7 @@ const initialFormData = {
   valid_until: '',
   usage_limit: '',
   is_active: true,
+  channel: 'shopidoo',
 };
 
 const initialErrors = {
@@ -39,12 +40,20 @@ const initialErrors = {
 
 // ── Same dropdown anchor config used in ProductForm.jsx / SellerCMS.jsx ──
 const menuPropsDownward = {
-  anchorOrigin: { vertical: 'bottom', horizontal: 'right' },
+  anchorOrigin: { vertical: 'bottom', horizontal: 'left' },
   transformOrigin: { vertical: 'top', horizontal: 'left' },
   disableScrollLock: true,
   slotProps: {
     paper: {
       style: { maxHeight: 300, marginTop: 4 },
+      sx: {
+        minWidth: '220px !important', width: 'max-content', maxWidth: 360,
+        // Shopidoo green for hover / selected options
+        '& .MuiMenuItem-root:hover': { bgcolor: 'rgba(15, 185, 177, 0.12)' },
+        '& .MuiMenuItem-root.Mui-selected': { bgcolor: 'rgba(15, 185, 177, 0.18)', color: '#0B8457', fontWeight: 700 },
+        '& .MuiMenuItem-root.Mui-selected:hover': { bgcolor: 'rgba(15, 185, 177, 0.26)' },
+        '& .MuiMenuItem-root.Mui-focusVisible': { bgcolor: 'rgba(15, 185, 177, 0.12)' },
+      },
     },
   },
 };
@@ -159,6 +168,7 @@ const Coupons = () => {
     valid_until: formData.valid_until,
     usage_limit: Number(formData.usage_limit || 0),
     is_active: formData.is_active,
+    channel: formData.channel,
   });
 
   const validateForm = () => {
@@ -307,6 +317,7 @@ const Coupons = () => {
       valid_until: coupon.valid_until || '',
       usage_limit: coupon.usage_limit || '',
       is_active: coupon.is_active,
+      channel: ['quick', 'both'].includes(coupon.channel) ? coupon.channel : 'shopidoo',
     });
 
     setEditId(coupon.id);
@@ -404,6 +415,7 @@ const Coupons = () => {
            <TableCell>Max Discount</TableCell> 
             <TableCell>Valid Range</TableCell>
             <TableCell>Usage</TableCell>
+            <TableCell>Applies to</TableCell>
             <TableCell>Status</TableCell>
             <TableCell align="right">Actions</TableCell>
           </TableRow>
@@ -412,7 +424,7 @@ const Coupons = () => {
         <TableBody>
           {loading ? (
             <TableRow>
-              <TableCell colSpan={9} align="center" sx={{ py: 6 }}>
+              <TableCell colSpan={10} align="center" sx={{ py: 6 }}>
                 <Typography color="text.secondary">
                   Loading coupons...
                 </Typography>
@@ -420,7 +432,7 @@ const Coupons = () => {
             </TableRow>
           ) : coupons.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={9} align="center" sx={{ py: 6 }}>
+              <TableCell colSpan={10} align="center" sx={{ py: 6 }}>
                 <Typography color="text.secondary">
                   No coupons found.
                 </Typography>
@@ -446,6 +458,12 @@ const Coupons = () => {
                 <TableCell>
                   {coupon.used_count} / {coupon.usage_limit || 'Unlimited'}
                 </TableCell>
+                <TableCell><Chip
+                    label={coupon.channel === 'quick' ? 'QUICK' : coupon.channel === 'both' ? 'Both' : 'Shopidoo'}
+                    size="small"
+                    variant={coupon.channel === 'shopidoo' || !coupon.channel ? 'outlined' : 'filled'}
+                    sx={coupon.channel === 'quick' ? { bgcolor: '#0D9488', color: '#fff', fontWeight: 700 } : coupon.channel === 'both' ? { bgcolor: '#6366F1', color: '#fff', fontWeight: 700 } : { fontWeight: 600 }}
+                  /></TableCell>
                 <TableCell>
                   <Chip
                     label={coupon.is_active ? 'active' : 'inactive'}
@@ -489,6 +507,11 @@ const Coupons = () => {
           boxShadow: 24,
           border: 1,
           borderColor: 'divider',
+          // Shopidoo green for focused fields (border, label, dropdown arrow)
+          '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: '#0FB9B1' },
+          '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#0B8457' },
+          '& .MuiInputLabel-root.Mui-focused': { color: '#0B8457' },
+          '& .MuiSelect-icon.Mui-focused, & .Mui-focused .MuiSelect-icon': { color: '#0FB9B1' },
         }}
       >
         <Typography variant="h6">
@@ -627,6 +650,22 @@ const Coupons = () => {
                 handleInputChange('usage_limit', e.target.value)
               }
             />
+          </Grid>
+
+          <Grid item xs={12} sm={6}>
+            <TextField
+              select
+              fullWidth
+              label="Applies to"
+              value={formData.channel}
+              onChange={(e) => handleInputChange('channel', e.target.value)}
+              helperText="Shopidoo: normal orders only. QUICK: Minutes orders only. Both: works on either."
+              SelectProps={{ MenuProps: menuPropsDownward }}
+            >
+              <MenuItem value="shopidoo">Shopidoo (normal delivery)</MenuItem>
+              <MenuItem value="quick">QUICK (Minutes delivery)</MenuItem>
+                <MenuItem value="both">Both (Shopidoo and QUICK)</MenuItem>
+            </TextField>
           </Grid>
 
           <Grid item xs={12} sm={6}>

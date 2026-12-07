@@ -51,16 +51,32 @@ const CATEGORY_OPTIONS = [
 
 // ── Same dropdown anchor config used in ProductForm.jsx / SellerCMS.jsx / Coupons.jsx ──
 const menuPropsDownward = {
-  anchorOrigin: { vertical: 'bottom', horizontal: 'right' },
+  anchorOrigin: { vertical: 'bottom', horizontal: 'left' },
   transformOrigin: { vertical: 'top', horizontal: 'left' },
   disableScrollLock: true,
   slotProps: {
     paper: {
       style: { maxHeight: 300, marginTop: 4 },
+      sx: {
+        minWidth: '220px !important', width: 'max-content', maxWidth: 360,
+        // Shopidoo green for hover / selected options
+        '& .MuiMenuItem-root:hover': { bgcolor: 'rgba(15, 185, 177, 0.12)' },
+        '& .MuiMenuItem-root.Mui-selected': { bgcolor: 'rgba(15, 185, 177, 0.18)', color: '#0B8457', fontWeight: 700 },
+        '& .MuiMenuItem-root.Mui-selected:hover': { bgcolor: 'rgba(15, 185, 177, 0.26)' },
+        '& .MuiMenuItem-root.Mui-focusVisible': { bgcolor: 'rgba(15, 185, 177, 0.12)' },
+      },
     },
   },
 };
 
+
+// Shopidoo green for focused fields (border, arrow)
+const GREEN_FIELDS_SX = {
+  '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: '#0FB9B1' },
+  '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#0B8457' },
+  '& .MuiInputLabel-root.Mui-focused': { color: '#0B8457' },
+  '& .Mui-focused .MuiSelect-icon': { color: '#0FB9B1' },
+};
 
 const statusChipSx = {
   Open: { bgcolor: '#FFF4E5', color: '#B45309' },
@@ -406,7 +422,7 @@ const Support = () => {
         </CardContent>
       </Card>
 
-      <Dialog open={createOpen} onClose={handleCreateClose} fullWidth maxWidth="sm">
+      <Dialog open={createOpen} onClose={handleCreateClose} fullWidth maxWidth="sm" PaperProps={{ sx: GREEN_FIELDS_SX }}>
         <DialogTitle sx={{ px: 4, pt: 3, pb: 1 }}>
           <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
             <Box>
@@ -444,6 +460,8 @@ const Support = () => {
                   placeholder="Select category"
                   SelectProps={{
                     MenuProps: menuPropsDownward,
+                    displayEmpty: true,
+                    renderValue: (v) => (v ? v : <Box component="span" sx={{ color: 'text.disabled' }}>Select category</Box>),
                   }}
                 >
                   {CATEGORY_OPTIONS.map((category) => (
@@ -487,7 +505,7 @@ const Support = () => {
         </DialogActions>
       </Dialog>
 
-      <Dialog open={detailsOpen} onClose={() => setDetailsOpen(false)} fullWidth maxWidth="sm">
+      <Dialog open={detailsOpen} onClose={() => setDetailsOpen(false)} fullWidth maxWidth="sm" PaperProps={{ sx: GREEN_FIELDS_SX }}>
         <DialogTitle sx={{ px: 3, pt: 3 }}>
           <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
             <Box>

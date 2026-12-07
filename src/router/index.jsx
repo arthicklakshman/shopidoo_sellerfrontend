@@ -39,6 +39,9 @@ const QuickOrders = lazy(() => import('../pages/Quick/QuickOrders'));
 const QuickProducts = lazy(() => import('../pages/Quick/QuickProducts'));
 const QuickInventory = lazy(() => import('../pages/Quick/QuickInventory'));
 const QuickReturns = lazy(() => import('../pages/Quick/QuickReturns'));
+const QuickCMS = lazy(() => import('../pages/Quick/QuickCMS'));
+const ShippingConfig = lazy(() => import('../pages/Quick/ShippingConfig')); // Platform / Self shipping switch
+import QuickGate from '../components/QuickGate/QuickGate'; // locks QUICK pages while QUICK is OFF
 
 export const PrivateRoute = ({ children }) => {
   const { isAuthenticated, user, authChecked } = useSelector((s) => s.auth);
@@ -130,11 +133,13 @@ const AppRouter = () => (
           <Route path="/returns" element={<Returns />} />
           <Route path="/cms" element={<SellerCMS />} />
           {/* QUICK / Minutes */}
-          <Route path="/quick" element={<QuickOverview />} />
-          <Route path="/quick/orders" element={<QuickOrders />} />
+          <Route path="/quick" element={<QuickGate><QuickOverview /></QuickGate>} />
+          <Route path="/quick/orders" element={<QuickGate><QuickOrders /></QuickGate>} />
           <Route path="/quick/products" element={<QuickProducts />} />
           <Route path="/quick/inventory" element={<QuickInventory />} />
-          <Route path="/quick/returns" element={<QuickReturns />} />
+          <Route path="/quick/returns" element={<QuickGate><QuickReturns /></QuickGate>} />
+          <Route path="/quick/cms" element={<QuickGate><QuickCMS /></QuickGate>} />
+          <Route path="/quick/shipping-config" element={<ShippingConfig />} />
         </Route>
 
         {/* ✅ Public routes - no auth needed */}

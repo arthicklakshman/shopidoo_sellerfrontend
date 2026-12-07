@@ -33,10 +33,10 @@ const getCustomInputStyles = (isEditing) => ({
   backgroundColor: 'action.hover',
   borderRadius: '8px',
   '& .MuiOutlinedInput-notchedOutline': { border: isEditing ? '1px solid' : 'none', borderColor: 'divider' },
-  '&:hover .MuiOutlinedInput-notchedOutline': { border: isEditing ? '1px solid' : 'none', borderColor: 'primary.main' },
+  '&:hover .MuiOutlinedInput-notchedOutline': { border: isEditing ? '1px solid' : 'none', borderColor: '#0B8457' },
   '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
     border: isEditing ? '1px solid' : 'none',
-    borderColor: 'primary.main'
+    borderColor: '#0FB9B1'
   },
   '& .MuiOutlinedInput-input': {
     padding: '10px 14px',

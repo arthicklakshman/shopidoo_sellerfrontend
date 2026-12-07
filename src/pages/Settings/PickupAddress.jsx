@@ -56,12 +56,14 @@ const StyledInputLabel = ({ children, required }) => (
   </InputLabel>
 );
 
+const GREEN_MENU_SX = { '& .MuiMenuItem-root:hover, & .MuiAutocomplete-option:hover': { bgcolor: 'rgba(15, 185, 177, 0.12)' }, '& .MuiMenuItem-root.Mui-selected, & .MuiAutocomplete-option[aria-selected="true"]': { bgcolor: 'rgba(15, 185, 177, 0.18)', color: '#0B8457', fontWeight: 700 }, '& .MuiMenuItem-root.Mui-selected:hover, & .MuiAutocomplete-option[aria-selected="true"]:hover': { bgcolor: 'rgba(15, 185, 177, 0.26)' }, '& .MuiAutocomplete-option.Mui-focused, & .MuiMenuItem-root.Mui-focusVisible': { bgcolor: 'rgba(15, 185, 177, 0.12)' } };
+
 const getCustomInputStyles = (isEditing) => ({
   backgroundColor: 'action.hover',
   borderRadius: '8px',
   '& .MuiOutlinedInput-notchedOutline': { border: isEditing ? '1px solid' : 'none', borderColor: 'divider' },
-  '&:hover .MuiOutlinedInput-notchedOutline': { border: isEditing ? '1px solid' : 'none', borderColor: 'primary.main' },
-  '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': { border: isEditing ? '1px solid' : 'none', borderColor: 'primary.main' },
+  '&:hover .MuiOutlinedInput-notchedOutline': { border: isEditing ? '1px solid' : 'none', borderColor: '#0B8457' },
+  '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': { border: isEditing ? '1px solid' : 'none', borderColor: '#0FB9B1' },
   '& .MuiOutlinedInput-input': { padding: '10px 14px', fontSize: '14px', color: 'text.primary', WebkitTextFillColor: (theme) => theme.palette.text.primary },
   '& .Mui-disabled': { WebkitTextFillColor: (theme) => theme.palette.text.primary }
 });
@@ -210,6 +212,7 @@ export default function PickupAddress() {
             {isEditing ? (
               <Autocomplete
                 options={INDIAN_STATES}
+                ListboxProps={{ sx: GREEN_MENU_SX }}
                 value={form.state || null}
                 onChange={(_, newValue) => {
                   setForm((prev) => ({ ...prev, state: newValue || '' }));

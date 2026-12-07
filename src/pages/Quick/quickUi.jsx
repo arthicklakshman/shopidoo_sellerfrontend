@@ -26,9 +26,13 @@ export const TONES = {
 };
 
 export const BUCKETS = {
-  new: { label: 'New', tone: 'blue' },
-  processing: { label: 'Processing', tone: 'amber' },
-  ready: { label: 'Ready for Dispatch', tone: 'violet' },
+  pending: { label: 'Pending', tone: 'amber' },
+  failed: { label: 'Failed', tone: 'red' },
+  confirmed: { label: 'Confirmed', tone: 'blue' },
+  packed: { label: 'Packed', tone: 'violet' },
+  new: { label: 'Pending', tone: 'amber' },
+  processing: { label: 'Packed', tone: 'violet' },
+  ready: { label: 'Packed', tone: 'violet' },
   out_for_delivery: { label: 'Out for Delivery', tone: 'purple' },
   delivered: { label: 'Delivered', tone: 'green' },
   returns: { label: 'Return', tone: 'orange' },
@@ -155,6 +159,35 @@ export const ToneChip = ({ label, tone = 'grey', dot = true }) => {
 export const StatusChip = ({ bucket }) => {
   const b = BUCKETS[bucket] || BUCKETS.new;
   return <ToneChip label={b.label} tone={b.tone} />;
+};
+
+
+// Order progress for the view dialogs: pending -> packing -> ready -> out for delivery -> delivered
+const STAGES = [
+  { key: 'pending', label: 'Pending' },
+  { key: 'confirmed', label: 'Confirmed' },
+  { key: 'packed', label: 'Packed' },
+  { key: 'out_for_delivery', label: 'Out for delivery' },
+  { key: 'delivered', label: 'Delivered' },
+];
+export const OrderTimeline = ({ bucket, display }) => {
+  if (display === 'cancelled' || display === 'failed') {
+    return <ToneChip label={display === 'failed' ? 'Failed' : 'Cancelled'} tone="red" />;
+  }
+  const at = Math.max(0, STAGES.findIndex((s) => s.key === (display || bucket)));
+  return (
+    <Stack direction="row" alignItems="flex-start" sx={{ width: '100%' }}>
+      {STAGES.map((st, i) => (
+        <Box key={st.key} sx={{ flex: 1, textAlign: 'center', position: 'relative' }}>
+          {i > 0 && <Box sx={{ position: 'absolute', top: 9, right: '50%', width: '100%', height: 2, bgcolor: i <= at ? QUICK.dark : 'divider' }} />}
+          <Box sx={{ position: 'relative', mx: 'auto', width: 20, height: 20, borderRadius: '50%', bgcolor: i <= at ? QUICK.dark : 'background.paper', border: 2, borderColor: i <= at ? QUICK.dark : 'divider', color: '#fff', fontSize: 12, lineHeight: '16px', fontWeight: 700 }}>
+            {i <= at ? '✓' : ''}
+          </Box>
+          <Typography sx={{ fontSize: 11, mt: 0.75, fontWeight: i === at ? 700 : 500, color: i <= at ? 'text.primary' : 'text.secondary' }}>{st.label}</Typography>
+        </Box>
+      ))}
+    </Stack>
+  );
 };
 
 export const PaymentChip = ({ value }) => {
