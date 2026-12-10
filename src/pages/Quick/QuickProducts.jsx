@@ -69,11 +69,11 @@ const QuickProductsInner = () => {
   }, [all, tab, search]);
 
   const TABS = [
-    { value: 'all', label: 'All products', n: counts.all },
     { value: 'quick_all', label: 'On QUICK', n: (counts.quick || 0) + (counts.both || 0) },
     { value: 'quick', label: 'QUICK only', n: counts.quick },
     { value: 'both', label: 'Both channels', n: counts.both },
     { value: 'shopidoo', label: 'Shopidoo only', n: counts.shopidoo },
+    { value: 'all', label: 'All products', n: counts.all },
   ];
 
   return (
@@ -104,8 +104,12 @@ const QuickProductsInner = () => {
             onChange={(_, v) => setTab(v)}
             variant="scrollable"
             sx={{
-              flex: 1, '& .MuiTab-root': { textTransform: 'none', fontSize: 13, minHeight: 50 },
-              '& .Mui-selected': { color: `${TEAL} !important`, fontWeight: 600 }, '& .MuiTabs-indicator': { bgcolor: TEAL },
+              flex: 1,
+              // the underline is drawn on the selected tab itself, so it always sits exactly under the tab you picked
+              // (the default sliding line was measured before the bold text changed the tab width, so it landed in the wrong place)
+              '& .MuiTabs-indicator': { display: 'none' },
+              '& .MuiTab-root': { textTransform: 'none', fontSize: 13, minHeight: 50, fontWeight: 600, borderBottom: '2px solid transparent' },
+              '& .Mui-selected': { color: `${TEAL} !important`, borderBottomColor: TEAL },
             }}
           >
             {TABS.map((t) => <Tab key={t.value} value={t.value} label={`${t.label}${t.n !== undefined ? ` (${t.n})` : ''}`} />)}
@@ -203,6 +207,7 @@ const QuickProducts = () => (
   <QuickGate>
     <QuickProductsInner />
   </QuickGate>
+  
 );
 
 export default QuickProducts;
