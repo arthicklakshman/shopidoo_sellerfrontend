@@ -78,6 +78,13 @@ const App = () => {
               height: '100%',
               overflow: 'hidden',
             },
+            '@media (max-width: 899.95px)': {
+              'html, body, #root': {
+                '@supports (height: 100dvh)': {
+                  height: '100dvh',
+                },
+              },
+            },
             '#app-scroll-container::-webkit-scrollbar': {
               display: 'none',
             },
@@ -95,8 +102,12 @@ const App = () => {
             transform: { xs: 'none', md: `scale(${APP_SCALE})` },
             transformOrigin: 'top left',
             width: { xs: '100%', md: `${100 / APP_SCALE}%` },
-            minHeight: { xs: '100vh', md: `${100 / APP_SCALE}vh` },
+            minHeight: { xs: '100%', md: `${100 / APP_SCALE}vh` },
             height: { xs: '100%', md: `${100 / APP_SCALE}%` },
+            '@supports (height: 100dvh)': {
+              minHeight: { xs: '100dvh', md: `${100 / APP_SCALE}vh` },
+              height: { xs: '100dvh', md: `${100 / APP_SCALE}%` },
+            },
             overflowY: 'auto',
             overflowX: 'hidden',
             boxSizing: 'border-box',

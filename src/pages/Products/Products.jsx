@@ -1,4 +1,5 @@
 import { startTransition, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import ResponsivePagination from '../../components/common/ResponsivePagination/ResponsivePagination';
 import { useNavigate } from 'react-router-dom';
 import {
   Alert,
@@ -16,7 +17,6 @@ import {
   IconButton,
   InputAdornment,
   MenuItem,
-  Pagination,
   Select,
   Skeleton,
   Stack,
@@ -328,7 +328,8 @@ const Products = () => {
         minHeight: '100%',
         bgcolor: 'background.default',
         mx: { xs: -2, md: -3 },
-        my: { xs: -2, md: -3 },
+        mt: { xs: -2, md: -3 },
+        mb: { xs: 0, md: -3 },
         px: { xs: 2, md: 3 },
         py: { xs: 2, md: 3 },
       }}
@@ -790,8 +791,8 @@ const Products = () => {
         </TableContainer>
 
         {(pagination.totalPages || 0) > 1 && (
-          <Box sx={{ display: 'flex', justifyContent: 'center', px: 2, pb: 3, pt: 1 }}>
-            <Pagination count={pagination.totalPages} page={page} onChange={(_, value) => setPage(value)} color="primary" />
+          <Box sx={{ display: 'flex', justifyContent: 'center', px: { xs: 1, sm: 2 }, pb: 3, pt: 1, width: '100%' }}>
+            <ResponsivePagination count={pagination.totalPages} page={page} onChange={(_, value) => setPage(value)} color="primary" />
           </Box>
         )}
       </Card>

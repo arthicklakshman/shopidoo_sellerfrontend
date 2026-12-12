@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
+import ResponsivePagination from '../../components/common/ResponsivePagination/ResponsivePagination';
 import { useTheme, alpha } from '@mui/material';
-import { Box, Card, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography, MenuItem, Select, Pagination, FormControl, TextField, CircularProgress, Menu, Alert } from '@mui/material';
+import { Box, Card, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography, MenuItem, Select, FormControl, TextField, CircularProgress, Menu, Alert } from '@mui/material';
 import { sellerService } from '../../services/seller.service';
 import { shipmentService } from '../../services/shipment.service';
 import { formatCurrency } from '../../utils/formatCurrency';
@@ -1212,8 +1213,8 @@ const Orders = () => {
           </Table>
         </TableContainer>
         {pagination.totalPages > 1 && (
-          <Box sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>
-            <Pagination count={pagination.totalPages} page={page} onChange={(_, v) => setPage(v)} color="primary" />
+          <Box sx={{ display: 'flex', justifyContent: 'center', px: { xs: 1, sm: 2 }, py: 2, width: '100%' }}>
+            <ResponsivePagination count={pagination.totalPages} page={page} onChange={(_, v) => setPage(v)} color="primary" />
           </Box>
         )}
       </Card>
