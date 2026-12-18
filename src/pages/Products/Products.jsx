@@ -48,6 +48,11 @@ import EmptyState from '../../components/common/EmptyState/EmptyState';
 import api from '../../services/api';
 import { fetchSettingsOnce } from '../../utils/settingsCache';
 import { normalizeCommissionSlabs, calculateUnitCommission } from '../../utils/commission';
+import useRealtimeList from '../../hooks/useRealtimeList';
+
+// Rows per page for the Seller Products list. The backend falls back to the same 20 when
+// no limit is sent, so totalPages / page numbers stay in sync with the table.
+const PAGE_SIZE = 20;
 
 const PRODUCT_STATUSES = ['pending', 'approved', 'blocked'];
 
@@ -172,14 +177,18 @@ const Products = () => {
     });
   }, [categories]);
 
-  const load = async () => {
-    setLoading(true);
-    setFetchError('');
+  // `silent` is used by the real-time refetch: same query, same filters, but no
+  // skeleton flash and no error banner — a dropped background poll should never
+  // interrupt whatever the seller is doing.
+  const load = async (opts) => {
+    const silent = opts?.silent === true;
+    if (!silent) setLoading(true);
+    if (!silent) setFetchError('');
 
     try {
       const { data } = await sellerService.getProducts({
         page,
-        limit: 10,
+        limit: PAGE_SIZE,
         search: deferredSearch || undefined,
         category: categoryFilter || undefined,
         status: statusFilter || undefined,
@@ -211,13 +220,22 @@ const Products = () => {
         }
       );
     } catch (error) {
-      setFetchError(getErrorMessage(error));
-      setProducts([]);
-      setPagination({});
+      // On a silent refetch, keep the rows already on screen rather than
+      // blanking the table behind an error banner.
+      if (!silent) {
+        setFetchError(getErrorMessage(error));
+        setProducts([]);
+        setPagination({});
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
+
+  // Admin approving / rejecting this seller's product, or an edit made from
+  // another tab, refreshes the status column without an F5. Reuses the shared
+  // socket; page, search and status filter are read live from the loader.
+  useRealtimeList(['product:created', 'product:updated'], () => load({ silent: true }));
 
   useEffect(() => {
     sellerService.getCategories().then(({ data }) => {
@@ -384,6 +402,25 @@ const Products = () => {
           bgcolor: 'background.paper',
         }}
       >
+        <Box sx={{ display: 'flex', gap: 0.5, px: { xs: 1, md: 2 }, pt: 0.5, borderBottom: 1, borderColor: 'divider', overflowX: 'auto' }}>
+          {[{ v: '', l: 'All' }, ...PRODUCT_STATUSES.map((s) => ({ v: s, l: STATUS_STYLES[s].label }))].map((t) => (
+            <Box
+              key={t.v || 'all'}
+              role="button"
+              tabIndex={0}
+              onClick={() => startTransition(() => { setStatusFilter(t.v); setPage(1); })}
+              sx={{
+                px: 2.25, py: 1.4, fontSize: 13.5, cursor: 'pointer', whiteSpace: 'nowrap', userSelect: 'none',
+                fontWeight: statusFilter === t.v ? 700 : 500,
+                color: statusFilter === t.v ? 'text.primary' : 'text.secondary',
+                boxShadow: statusFilter === t.v ? 'inset 0 -2px 0 #0B8457' : 'none',
+                '&:hover': { color: 'text.primary' },
+              }}
+            >
+              {t.l}
+            </Box>
+          ))}
+        </Box>
         <Box
           sx={{
             px: { xs: 2, md: 3 },
@@ -468,35 +505,6 @@ const Products = () => {
               </Select>
             </FormControl>
 
-            <FormControl size="small" sx={{ minWidth: { xs: '100%', md: 150 } }}>
-              <Select
-                value={statusFilter}
-                displayEmpty
-                onChange={(event) => {
-                  startTransition(() => {
-                    setStatusFilter(event.target.value);
-                    setPage(1);
-                  });
-                }}
-                sx={{
-                  height: 40,
-                  borderRadius: '8px',
-                  bgcolor: 'background.default',
-                  color: 'text.primary',
-                  fontSize: 13,
-                  '& .MuiSelect-select': { py: 1 },
-                  '& fieldset': { borderColor: 'divider' },
-                }}
-              >
-                <MenuItem value="">All Status</MenuItem>
-                {PRODUCT_STATUSES.map((status) => (
-                  <MenuItem key={status} value={status}>
-                    {STATUS_STYLES[status].label}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-
             <TextField
               type="date"
               size="small"
@@ -576,7 +584,7 @@ const Products = () => {
                 ))
                 : products.map((product, index) => {
                   const commission = commissionMap[product.id] ?? 0;
-                  const serialNumber = (page - 1) * (pagination?.limit || 10) + index + 1;
+                  const serialNumber = (page - 1) * (pagination?.limit || PAGE_SIZE) + index + 1;
 
                   return (
                     <TableRow

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import ResponsivePagination from '../../components/common/ResponsivePagination/ResponsivePagination';
 import { useTheme, alpha } from '@mui/material';
-import { Box, Card, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography, MenuItem, Select, FormControl, TextField, CircularProgress, Menu, Alert } from '@mui/material';
+import { Box, Card, Tab, Tabs, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography, MenuItem, Select, FormControl, TextField, CircularProgress, Menu, Alert } from '@mui/material';
 import { sellerService } from '../../services/seller.service';
 import { shipmentService } from '../../services/shipment.service';
 import { formatCurrency } from '../../utils/formatCurrency';
@@ -12,6 +12,7 @@ import { showToast } from '../../features/ui/uiSlice';
 import { generateInvoice } from '../../utils/generateInvoice';
 import { getZoomCorrectedAnchor } from '../../utils/zoomCorrectedAnchor';
 import { fetchSettingsOnce } from '../../utils/settingsCache';
+import useRealtimeList from '../../hooks/useRealtimeList';
 import IconButton from '@mui/material/IconButton';
 import Dialog from '@mui/material/Dialog';
 import DialogContent from '@mui/material/DialogContent';
@@ -41,6 +42,24 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 
+
+// Rows per page for the Seller Orders list. The backend falls back to the same 20 when
+// no limit is sent, so totalPages / page numbers stay in sync with the table.
+const PAGE_SIZE = 20;
+
+// Status tabs: New first, All last. "New" = confirmed orders that still need action.
+const ORDER_TABS = [
+  { value: 'confirmed', label: 'New' },
+  { value: 'packed', label: 'Packed' },
+  { value: 'ready_to_ship', label: 'Ready to Ship' },
+  { value: 'shipped', label: 'Shipped' },
+  { value: 'in_transit', label: 'In Transit' },
+  { value: 'out_for_delivery', label: 'Out for Delivery' },
+  { value: 'delivered', label: 'Delivered' },
+  { value: 'cancelled', label: 'Cancelled' },
+  { value: 'return_requested', label: 'Returns' },
+  { value: '', label: 'All' },
+];
 
 const ALLOWED_STATUSES = ['pending', 'confirmed', 'packed', 'ready_to_ship', 'processing', 'shipped', 'delivered', 'cancelled', 'refunded', 'returned', 'return_requested', 'replacement_sent'];
 
@@ -877,7 +896,7 @@ const Orders = () => {
   const [orders, setOrders] = useState([]);
   const [pagination, setPagination] = useState({});
   const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('confirmed'); // opens on New orders
   const [sortFilter, setSortFilter] = useState('newest');
   const [yearFilter, setYearFilter] = useState('');
   const [monthFilter, setMonthFilter] = useState('');
@@ -905,13 +924,16 @@ const Orders = () => {
       .finally(() => setAnalyticsLoading(false));
   };
 
-  const load = async () => {
-    setLoading(true);
+  // `silent` is used by the real-time refetch: same query, same filters, but no
+  // skeleton flash — a background poll should never interrupt the seller.
+  const load = async (opts) => {
+    const silent = opts?.silent === true;
+    if (!silent) setLoading(true);
     loadAnalytics();
     try {
       const { data } = await sellerService.getOrders({
         page,
-        limit: 15,
+        limit: PAGE_SIZE,
         status: statusFilter || undefined,
         sort: sortFilter,
         year: yearFilter || undefined,
@@ -946,13 +968,19 @@ const Orders = () => {
     } catch (err) {
       console.error('Error fetching orders:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     load();
   }, [page, statusFilter, sortFilter, yearFilter, monthFilter, dateFilter]);
+
+  // New orders and status changes land in the table without an F5. Reuses the
+  // shared socket; the current page, sort and status tab are read live from
+  // `load`, and the open order dialog is re-synced by load() itself rather
+  // than closed.
+  useRealtimeList(['order:created', 'order:updated'], () => load({ silent: true }));
 
   const handleStatusChange = async (itemId, status) => {
     try {
@@ -1020,25 +1048,17 @@ const Orders = () => {
         </Grid>
       </Grid>
 
-      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, justifyContent: 'flex-end', gap: 2, mb: 2 }}>
-        <FormControl size="small" sx={{ width: { xs: '100%', md: 'auto' } }}>
-          <Select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            displayEmpty
-            sx={{ minWidth: 140, bgcolor: 'action.hover' }}
-          >
-            <MenuItem value="">All Status</MenuItem>
-            {ALLOWED_STATUSES.map((status) => (
-              <MenuItem key={status} value={status} sx={{ textTransform: 'capitalize' }}>
-                {status}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
+      <Tabs
+        value={statusFilter}
+        onChange={(_, v) => { setStatusFilter(v); setPage(1); }}
+        variant="scrollable"
+        scrollButtons="auto"
+        sx={{ mb: 2, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { textTransform: 'none', fontWeight: 600, minHeight: 44, minWidth: 'auto', px: 2 }, '& .Mui-selected': { color: '#0B8457 !important' }, '& .MuiTabs-indicator': { display: 'none' }, '& .MuiTab-root.Mui-selected': { boxShadow: `inset 0 -2px 0 #0FB9B1` } }}
+      >
+        {ORDER_TABS.map((t) => <Tab key={t.value || 'all'} value={t.value} label={t.label} />)}
+      </Tabs>
+
+      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, justifyContent: 'flex-start', flexWrap: 'wrap', alignItems: { xs: 'stretch', md: 'center' }, gap: 1.5, mb: 2 }}>
 
         <FormControl size="small" sx={{ width: { xs: '100%', md: 'auto' } }}>
           <Select
@@ -1145,7 +1165,7 @@ const Orders = () => {
                   : orders.map((item, index) => {
                     const shipmentForStatus = item.Order?.shipments?.[0] || item.order?.shipments?.[0] || null;
                     const displayStatus = shipmentForStatus?.status === 'in_transit' ? 'in_transit' : item.status;
-                    const serialNumber = (page - 1) * (pagination?.limit || 15) + index + 1;
+                    const serialNumber = (page - 1) * (pagination?.limit || PAGE_SIZE) + index + 1;
 
                     return (
                       <TableRow key={item.id} hover>
