@@ -1,17 +1,19 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useState, useEffect, useMemo, useRef, useCallback, Fragment } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   Box, Grid, Card, CardContent, Typography, TextField, Button,
   FormControl, InputLabel, Select, MenuItem, Alert, CircularProgress,
   IconButton, Chip, Divider, RadioGroup, FormControlLabel, Radio, Stack,
   Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
-  Checkbox, ListItemText, Avatar, Tooltip, Autocomplete
+  Checkbox, ListItemText, Avatar, Tooltip, Autocomplete,
+  Dialog, DialogTitle, DialogContent, DialogActions, FormHelperText
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CloudUploadIcon from '@mui/icons-material/CloudUpload';
 import DeleteIcon from '@mui/icons-material/Delete';
 import AddIcon from '@mui/icons-material/Add';
 import SearchIcon from '@mui/icons-material/Search';
+import OpenInFullIcon from '@mui/icons-material/OpenInFull';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { useDispatch, useSelector } from 'react-redux';
 import { showToast } from '../../features/ui/uiSlice';
@@ -22,41 +24,43 @@ import { getDeliverySummary } from '../../utils/shipping';
 import api from '../../services/api';
 import { validateImage, IMAGE_RULES } from '../../utils/imageValidator';
 import { fetchSettingsOnce } from '../../utils/settingsCache';
+import { normalizeCommissionSlabs, calculateUnitCommission, getCommissionPercentForPrice } from '../../utils/commission';
 import SettlementBreakdown, { calculateSettlement } from "../../components/shared/SettlementBreakdown/SettlementBreakdown";
+import PincodeRulesEditor from './PincodeRulesEditor';
 import { Collapse } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 // ─── Commission hint hook ─────────────────────────────────────────────────
+// Returns the platform fee in ₹ for this price, plus the percentage it came
+// from: fee = (price × matching slab %) / 100.
 function useCommissionHint(price) {
   const [commission, setCommission] = useState(null);
+  const [commissionPercent, setCommissionPercent] = useState(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (price == null || price === '' || isNaN(Number(price)) || Number(price) <= 0) {
       setCommission(null);
+      setCommissionPercent(null);
       return;
     }
     setLoading(true);
     fetchSettingsOnce()
       .then(raw => {
-        let slabs = raw?.commissionSlabs;
-        if (typeof slabs === 'string') {
-          try { slabs = JSON.parse(slabs); } catch { slabs = []; }
+        const slabs = normalizeCommissionSlabs(raw?.commissionSlabs);
+        if (!slabs.length) {
+          setCommission(null);
+          setCommissionPercent(null);
+          return;
         }
-        if (!Array.isArray(slabs)) { setCommission(null); return; }
-        const p = Number(price);
-        const matched = slabs
-          .sort((a, b) => b.minPrice - a.minPrice)
-          .find(s =>
-            p >= Number(s.minPrice) &&
-            (s.maxPrice === null || s.maxPrice === '' || p <= Number(s.maxPrice))
-          );
-        setCommission(matched ? matched.commission : null);
+        const percent = getCommissionPercentForPrice(price, slabs);
+        setCommissionPercent(percent || null);
+        setCommission(percent ? calculateUnitCommission(price, slabs) : null);
       })
-      .catch(() => setCommission(null))
+      .catch(() => { setCommission(null); setCommissionPercent(null); })
       .finally(() => setLoading(false));
   }, [price]);
 
-  return { commission, loading };
+  return { commission, commissionPercent, loading };
 }
 
 
@@ -97,17 +101,13 @@ const emptyForm = {
 };
 
 const MAX_PRODUCT_IMAGES = 6;
-// Opens straight below the field, left edge aligned with the field (not pushed to the right).
-// MUI sizes the menu from the field's un-zoomed width, which made it wider than the field and
-// clamped it to the right side of the screen, so the width is left to the options instead.
 const menuPropsDownward = {
-  anchorOrigin: { vertical: 'bottom', horizontal: 'left' },
+  anchorOrigin: { vertical: 'bottom', horizontal: 'right' },
   transformOrigin: { vertical: 'top', horizontal: 'left' },
   disableScrollLock: true,
   slotProps: {
     paper: {
       style: { maxHeight: 300, marginTop: 4 },
-      sx: { minWidth: '220px !important', width: 'max-content', maxWidth: 360 },
     },
   },
 };
@@ -160,25 +160,76 @@ const emptySizeVariant = (defaults = {}) => ({
   sku: '',
 });
 
-const getVariantValue = (variant, names) => {
+// Compare price is the MRP, so a variant's selling price can never exceed it.
+// Mirrors the MRP rule enforced on the main pricing section.
+const getVariantMrpError = (price, comparePrice) => {
+  if (comparePrice === '' || comparePrice === null || comparePrice === undefined) return null;
+  const mrp = parseFloat(comparePrice);
+  const selling = parseFloat(price);
+  if (isNaN(mrp) || isNaN(selling)) return null;
+  if (selling > mrp) {
+    return `Price cannot exceed Compare price (₹${mrp.toLocaleString('en-IN')})`;
+  }
+  return null;
+};
+
+// Field labels used by validation messages so each one names its exact input.
+const PRODUCT_DIM_LABELS = {
+  product_weight: 'Product Weight (kg)',
+  product_length: 'Product Length (L, in cm)',
+  product_breadth: 'Product Breadth (B, in cm)',
+  product_height: 'Product Height (H, in cm)',
+};
+
+const normalizeCategoryText = (value) => String(value || '').toLowerCase().trim();
+
+const isColorAttributeName = (name) => ['color', 'colour'].includes(normalizeCategoryText(name));
+
+const isSizeLikeAttributeName = (name) => {
+  const normalized = normalizeCategoryText(name);
+  return normalized === 'size' || normalized.includes('size') || normalized.includes('age group');
+};
+
+const variantAttrKeysEquivalent = (k1, k2) => {
+  const n1 = normalizeCategoryText(k1);
+  const n2 = normalizeCategoryText(k2);
+  if (!n1 || !n2) return false;
+  if (n1 === n2) return true;
+  if (isColorAttributeName(n1) && isColorAttributeName(n2)) return true;
+  if (isSizeLikeAttributeName(n1) && isSizeLikeAttributeName(n2)) return true;
+  return false;
+};
+
+const findVariantValuesByAttrName = (attrMap, attrName) => {
+  if (!attrMap || !attrName) return [];
+  if (Array.isArray(attrMap[attrName])) return attrMap[attrName];
+  const matchedKey = Object.keys(attrMap).find(k => variantAttrKeysEquivalent(k, attrName));
+  return matchedKey && Array.isArray(attrMap[matchedKey]) ? attrMap[matchedKey] : [];
+};
+
+const getVariantValue = (variant, matcher) => {
   const attrs = variant?.variant_attributes || {};
-  const key = Object.keys(attrs).find(attrName => names.includes(String(attrName).toLowerCase()));
+  const predicate = typeof matcher === 'function'
+    ? matcher
+    : (attrName) => matcher.includes(normalizeCategoryText(attrName));
+  const key = Object.keys(attrs).find(predicate);
   return key ? attrs[key] : '';
 };
 const variantAttributesMatch = (a, b) => {
   const keysA = Object.keys(a || {});
   const keysB = Object.keys(b || {});
   if (keysA.length !== keysB.length) return false;
-  return keysA.every(
-    (k) => Object.prototype.hasOwnProperty.call(b, k) && String(a[k]) === String(b[k])
-  );
+  return keysA.every((kA) => {
+    const kB = keysB.find((candidate) => variantAttrKeysEquivalent(kA, candidate));
+    return Boolean(kB) && String(a[kA]) === String(b[kB]);
+  });
 };
 
 const groupFashionVariants = (flatVariants = []) => {
   const groups = new Map();
   flatVariants.forEach(variant => {
-    const color = getVariantValue(variant, ['color', 'colour']);
-    const size = getVariantValue(variant, ['size', 'shoe size', 'footwear size', 'uk size', 'us size', 'eu size']);
+    const color = getVariantValue(variant, isColorAttributeName);
+    const size = getVariantValue(variant, isSizeLikeAttributeName);
     if (!color || !size) return;
     if (!groups.has(color)) groups.set(color, createColorGroup(color));
     groups.get(color).sizes.push({
@@ -212,21 +263,12 @@ const flattenCategories = (list, depth = 0, parent = null) => {
   return result;
 };
 
-const normalizeCategoryText = (value) => String(value || '').toLowerCase().trim();
-
 const categoryHasAny = (category, matchers) => {
   const haystack = [
     category?.category_type, category?.name, category?.slug,
     category?.parent_category_type, category?.parent_name, category?.parent_slug,
   ].map(normalizeCategoryText).join(' ');
   return matchers.some(matcher => haystack.includes(normalizeCategoryText(matcher)));
-};
-
-const isColorAttributeName = (name) => ['color', 'colour'].includes(normalizeCategoryText(name));
-
-const isSizeLikeAttributeName = (name) => {
-  const normalized = normalizeCategoryText(name);
-  return normalized === 'size' || normalized.includes('size') || normalized.includes('age group');
 };
 
 const emptyCustomSpec = () => ({ name: '', value: '', is_custom: true });
@@ -455,6 +497,37 @@ const INDIAN_STATES = [
 
 const OTHER_CATEGORY = { id: 'other', name: 'Other (Specify Custom Category)' };
 
+// Shipping rules come back from the API with optional nested pincode_rules. Older
+// products have none, so the field is normalized to an empty array either way.
+const normalizeLoadedShippingRules = (rules) =>
+  (Array.isArray(rules) ? rules : []).map((rule) => ({
+    ...rule,
+    pincode_rules: (Array.isArray(rule.pincode_rules) ? rule.pincode_rules : []).map((group) => ({
+      district: group.district || '',
+      pincodes: Array.isArray(group.pincodes) ? group.pincodes.map(String) : [],
+      delivery_charge:
+        group.delivery_charge === null || group.delivery_charge === undefined
+          ? ''
+          : String(Number(group.delivery_charge)),
+    })),
+  }));
+
+// Drops incomplete pincode groups (no district, no pincodes) so a half-filled row
+// never reaches the backend and never shadows the state charge.
+const buildShippingRulesPayload = (rules) =>
+  (Array.isArray(rules) ? rules : [])
+    .filter((rule) => rule.state)
+    .map((rule) => ({
+      ...rule,
+      pincode_rules: (Array.isArray(rule.pincode_rules) ? rule.pincode_rules : [])
+        .filter((group) => group.district && Array.isArray(group.pincodes) && group.pincodes.length)
+        .map((group) => ({
+          district: group.district,
+          pincodes: group.pincodes,
+          delivery_charge: parseFloat(group.delivery_charge || 0) || 0,
+        })),
+    }));
+
 export const isEnrollmentUser = (user) => {
   if (!user || typeof user !== 'object') return false;
   if (user.gstType === 'enrollment_id') return true;
@@ -493,36 +566,9 @@ export const getCachedSellerGstType = (sellerId) => {
 };
 
 const ProductForm = () => {
-  const categoryBoxRef = useRef(null);
-
-  // Enter key saves the product (same as clicking Update / Create Product). Works from any normal field, or when nothing is focused.
-  const submitRef = useRef(null);
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
-      const t = e.target;
-      if (t && t.closest && t.closest('[role="dialog"], [role="listbox"], [role="menu"]')) return; // pop-ups handle Enter themselves
-      const tag = t?.tagName;
-      if (tag === 'TEXTAREA' || tag === 'BUTTON' || tag === 'A' || tag === 'SELECT') return;
-      if (tag === 'INPUT') {
-        if (['checkbox', 'radio', 'file', 'button', 'submit'].includes(t.type)) return;
-        if (t.getAttribute('role') === 'combobox' || t.getAttribute('aria-autocomplete')) return; // dropdown search boxes
-      } else if (tag && tag !== 'BODY' && !t.closest('form')) {
-        return;
-      }
-      e.preventDefault();
-      if (submitRef.current) submitRef.current();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-  const [categoryOpen, setCategoryOpen] = useState(false);
   const { id } = useParams();
   const isEdit = !!id;
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  // QUICK: opened from "Create a new product" in the QUICK drawer
-  const fromQuick = searchParams.get('channel') === 'quick';
   const dispatch = useDispatch();
   const authUser = useSelector((state) => state.auth?.user);
 
@@ -608,14 +654,67 @@ const ProductForm = () => {
     }
   }, [isEnrollmentSeller]);
 
+
   const [categories, setCategories] = useState([]);
   const [categoryAttributes, setCategoryAttributes] = useState([]);
+  const [loadedAttrKey, setLoadedAttrKey] = useState('');
   const [attributeValues, setAttributeValues] = useState({});
   const [variantAttributeValues, setVariantAttributeValues] = useState({});
+  const variantInputTouchedRef = useRef(false);
   const [variants, setVariants] = useState([]);
   const [colorGroups, setColorGroups] = useState([]);
   const [customSpecs, setCustomSpecs] = useState([]);
   const [shippingRules, setShippingRules] = useState([]);
+  const [expandedPincodeRules, setExpandedPincodeRules] = useState({});
+  // Enrollment ID sellers are intrastate-only, so their one allowed shipping rule is
+  // pinned to the state on their seller profile. Matched against INDIAN_STATES so the
+  // label is spelled the same way a GSTIN seller would have picked it.
+  const lockedSellerState = useMemo(() => {
+    if (!isEnrollmentSeller) return '';
+    const raw = sellerProfile?.state || authUser?.state || '';
+    if (!raw) return '';
+    const key = (s) => String(s).toLowerCase().replace(/^the /, '').replace(/[^a-z0-9]/g, '');
+    return INDIAN_STATES.find((st) => key(st) === key(raw)) || String(raw).trim();
+  }, [isEnrollmentSeller, sellerProfile, authUser]);
+
+  const lockedStateRule = useMemo(
+    () => shippingRules.find((r) => r.state === lockedSellerState) || null,
+    [shippingRules, lockedSellerState]
+  );
+
+  // Keep exactly one rule for the locked state, mirroring the product's own delivery
+  // settings. It is only a container for pincode overrides, so the state tier always
+  // resolves to the same amount as the default charge and never surprises the seller.
+  useEffect(() => {
+    if (!isEnrollmentSeller || shippingPreference !== 'self' || !lockedSellerState) return;
+    setShippingRules((prev) => {
+      const existing = prev.find((r) => r.state === lockedSellerState) || prev[0];
+      const next = {
+        state: lockedSellerState,
+        delivery_type: form.delivery_type || 'fixed',
+        delivery_charge: form.delivery_type === 'free' ? '' : (form.delivery_charge ?? ''),
+        free_delivery_min_order:
+          form.delivery_type === 'conditional' ? (form.free_delivery_min_order ?? '') : '',
+        pincode_rules: existing?.pincode_rules || [],
+      };
+      const unchanged =
+        prev.length === 1 &&
+        prev[0].state === next.state &&
+        prev[0].delivery_type === next.delivery_type &&
+        String(prev[0].delivery_charge ?? '') === String(next.delivery_charge ?? '') &&
+        String(prev[0].free_delivery_min_order ?? '') === String(next.free_delivery_min_order ?? '') &&
+        prev[0].pincode_rules === next.pincode_rules;
+      return unchanged ? prev : [next];
+    });
+  }, [
+    isEnrollmentSeller,
+    shippingPreference,
+    lockedSellerState,
+    shippingRules,
+    form.delivery_type,
+    form.delivery_charge,
+    form.free_delivery_min_order,
+  ]);
   const [images, setImages] = useState([]);
   const [newFiles, setNewFiles] = useState([]);
   const [colorFiles, setColorFiles] = useState({});
@@ -624,6 +723,59 @@ const ProductForm = () => {
   const [error, setError] = useState('');
   const [imageErrs, setImageErrs] = useState([]);
   const [nameError, setNameError] = useState('');
+
+  // ── Field-level validation plumbing ───────────────────────────────────
+  // Every mandatory check names the exact input that failed, highlights it
+  // inline and scrolls it into view. The checks themselves are unchanged.
+  const [fieldErrors, setFieldErrors] = useState({});
+  const fieldRefs = useRef({});
+
+  const registerField = useCallback((key) => (node) => {
+    if (node) fieldRefs.current[key] = node;
+    else delete fieldRefs.current[key];
+  }, []);
+
+  const focusField = useCallback((key) => {
+    const node = fieldRefs.current[key];
+    if (!node) return;
+    // For real inputs, centre the whole field (label + helper text) in view;
+    // section anchors (a heading) are already the right thing to scroll to.
+    const isInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(node.tagName);
+    const anchor = (isInput && typeof node.closest === 'function')
+      ? (node.closest('.MuiFormControl-root') || node)
+      : node;
+    try {
+      anchor.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } catch {
+      anchor.scrollIntoView();
+    }
+    if (typeof node.focus === 'function') {
+      window.setTimeout(() => {
+        try { node.focus({ preventScroll: true }); } catch { node.focus(); }
+      }, 350);
+    }
+  }, []);
+
+  // Shows the summary (alert + toast), marks the offending input and jumps to it.
+  const failValidation = useCallback((key, message) => {
+    setError(message);
+    setFieldErrors(key ? { [key]: message } : {});
+    dispatch(showToast({ message, severity: 'error' }));
+    if (key) focusField(key);
+  }, [dispatch, focusField]);
+
+  const clearFieldError = useCallback((key) => {
+    setFieldErrors(prev => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
+
+  // ── Description editor (expanded modal) ───────────────────────────────
+  const [descDialogOpen, setDescDialogOpen] = useState(false);
+  const [descDraft, setDescDraft] = useState('');
 
   // Dynamic helper strings for UI rendering
   const formatBytes = (bytes) => {
@@ -764,11 +916,12 @@ const typeIsOthers = isOthersCat(selectedProductType);
             }, {})
           );
           if (p.variants && p.variants.length > 0) {
+            variantInputTouchedRef.current = false;
             setVariants(p.variants);
             setColorGroups(groupFashionVariants(p.variants));
             const reconstructedVariantAttrs = {};
             p.variants.forEach(v => {
-              Object.entries(v.variant_attributes).forEach(([key, val]) => {
+              Object.entries(v.variant_attributes || {}).forEach(([key, val]) => {
                 if (!reconstructedVariantAttrs[key]) reconstructedVariantAttrs[key] = new Set();
                 reconstructedVariantAttrs[key].add(val);
               });
@@ -779,12 +932,13 @@ const typeIsOthers = isOthersCat(selectedProductType);
             });
             setVariantAttributeValues(formattedVariantAttrs);
           } else {
+            variantInputTouchedRef.current = false;
             setVariants([]);
             setColorGroups([]);
             setVariantAttributeValues({});
           }
           setCustomSpecs((p.specifications || []).filter(spec => spec.is_custom || (!spec.attribute_id && !spec.is_variant)));
-          setShippingRules(p.shipping_rules || []);
+          setShippingRules(normalizeLoadedShippingRules(p.shipping_rules));
           setImages(p.images || []);
         }).finally(() => setLoading(false))
       );
@@ -802,15 +956,21 @@ const typeIsOthers = isOthersCat(selectedProductType);
       setImages([]);
       setNewFiles([]);
       setColorFiles({});
+      variantInputTouchedRef.current = false;
       setCategoryAttributes([]);
+      setLoadedAttrKey('');
       setError('');
       setNameError('');
       setLoading(false);
     }
   }, [id]);
 
+  const currentAttrKey = `${form.category_id || ''}:${form.subcategory_id || ''}:${productTypeId || ''}`;
+  const attributesReady = Boolean(form.category_id) && loadedAttrKey === currentAttrKey;
+
   useEffect(() => {
     let isCurrent = true;
+    const attrKey = `${form.category_id || ''}:${form.subcategory_id || ''}:${productTypeId || ''}`;
 
     const loadAttributes = async () => {
       // Keep existing attributes while loading.
@@ -827,6 +987,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
       if (!idsToTry.length || idsToTry.includes('other')) {
         if (isCurrent) {
           setCategoryAttributes([]);
+          setLoadedAttrKey(attrKey);
         }
         return;
       }
@@ -863,6 +1024,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
         if (!isCurrent) return;
 
         setCategoryAttributes(foundAttributes);
+        setLoadedAttrKey(attrKey);
       } catch (err) {
         if (!isCurrent) return;
 
@@ -870,6 +1032,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
 
         // Don't unnecessarily destroy existing attributes
         setCategoryAttributes(prev => prev);
+        setLoadedAttrKey(attrKey);
       }
     };
 
@@ -884,10 +1047,13 @@ const typeIsOthers = isOthersCat(selectedProductType);
     productTypeId,
   ]);
   useEffect(() => {
+    // Wait until category attributes for the active category resolve; otherwise an
+    // initial empty categoryAttributes array wipes loaded variants during edit.
+    if (!attributesReady) return;
     if (isFashionVariantCategory) return; // fashion uses colorGroups instead
     generateVariants();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [variantAttributeValues, categoryAttributes, isFashionVariantCategory]);
+  }, [variantAttributeValues, categoryAttributes, isFashionVariantCategory, attributesReady]);
 
   const handleCategorySelect = (val) => {
     setForm(prev => ({
@@ -898,6 +1064,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
       custom_subcategory: val === 'other' ? prev.custom_subcategory : '',
       custom_product_type: val === 'other' ? prev.custom_product_type : '',
     }));
+    variantInputTouchedRef.current = false;
     setCategoryAttributes([]);
     setAttributeValues({});
     setVariantAttributeValues({});
@@ -911,6 +1078,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
    if (key === 'name') {
       setNameError('');
     }
+    clearFieldError(key);
     setForm(prev => ({ ...prev, [key]: value }));
   };
 
@@ -918,12 +1086,22 @@ const typeIsOthers = isOthersCat(selectedProductType);
     setAttributeValues(prev => ({ ...prev, [String(attributeId)]: e.target.value }));
   };
 
+  const updateVariantAttributeMap = (prev, attributeName, values) => {
+    const next = {};
+    Object.keys(prev || {}).forEach((k) => {
+      if (!variantAttrKeysEquivalent(k, attributeName)) {
+        next[k] = prev[k];
+      }
+    });
+    next[attributeName] = values;
+    return next;
+  };
+
   const handleVariantAttributeChange = (attributeId, attributeName) => (e) => {
     const value = e.target.value;
-    setVariantAttributeValues(prev => ({
-      ...prev,
-      [attributeName]: typeof value === 'string' ? value.split(',') : value,
-    }));
+    variantInputTouchedRef.current = true;
+    const nextValues = typeof value === 'string' ? value.split(',') : value;
+    setVariantAttributeValues(prev => updateVariantAttributeMap(prev, attributeName, nextValues));
   };
 
   const handleCustomSpecChange = (index, field) => (e) => {
@@ -934,22 +1112,30 @@ const typeIsOthers = isOthersCat(selectedProductType);
   const generateVariants = () => {
     const variantAttrs = categoryAttributes.filter(a => a.is_variant);
     if (!variantAttrs.length) {
-      if (variants.length > 0) setVariants([]);
+      if (variantInputTouchedRef.current || !isEdit) {
+        setVariants(prevVariants => (prevVariants.length > 0 ? [] : prevVariants));
+      }
       return;
     }
     const optionsArray = variantAttrs.map(attr => {
-      const values = variantAttributeValues[attr.name] || [];
+      const values = findVariantValuesByAttrName(variantAttributeValues, attr.name);
       return Array.isArray(values) && values.length > 0 ? values.map(v => ({ [attr.name]: v })) : [];
     }).filter(arr => arr.length > 0);
-    if (!optionsArray.length) { setVariants([]); return; }
+    if (!optionsArray.length) {
+      if (variantInputTouchedRef.current || !isEdit) {
+        setVariants(prevVariants => (prevVariants.length > 0 ? [] : prevVariants));
+      }
+      return;
+    }
     const combinations = optionsArray.reduce((a, b) =>
       a.reduce((r, v) => r.concat(b.map(w => ({ ...v, ...w }))), [])
     );
-    const newVariants = combinations.map(combo => {
-      const existing = variants.find(v => variantAttributesMatch(v.variant_attributes, combo));
-      return existing || { sku: '', price: form.price || '', stock_quantity: 0, variant_attributes: combo };
-    });
-    setVariants(newVariants);
+    setVariants(prevVariants =>
+      combinations.map(combo => {
+        const existing = prevVariants.find(v => variantAttributesMatch(v.variant_attributes, combo));
+        return existing || { sku: '', price: form.price || '', stock_quantity: 0, variant_attributes: combo };
+      })
+    );
   };
 
   const updateVariant = (index, field, value) => {
@@ -1069,7 +1255,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
 
     // ── Variant attributes (multi-select / free text) ──────────────────────
     if (attribute.is_variant) {
-      const value = variantAttributeValues[attribute.name] || [];
+      const value = findVariantValuesByAttrName(variantAttributeValues, attribute.name);
 
       // Admin configured options
       if (options.length > 0) {
@@ -1147,15 +1333,13 @@ const typeIsOthers = isOthersCat(selectedProductType);
               : value
           }
           onChange={(e) => {
+            variantInputTouchedRef.current = true;
             const values = e.target.value
               .split(',')
               .map(item => item.trim())
               .filter(Boolean);
 
-            setVariantAttributeValues(prev => ({
-              ...prev,
-              [attribute.name]: values,
-            }));
+            setVariantAttributeValues(prev => updateVariantAttributeMap(prev, attribute.name, values));
           }}
           fullWidth
           helperText="Enter multiple values separated by commas."
@@ -1468,11 +1652,11 @@ const typeIsOthers = isOthersCat(selectedProductType);
 
    const handleSubmit = async (e) => {
     if (e) e.preventDefault();
+    setFieldErrors({});
     const flattenedFashionVariants = buildFashionVariants();
-    const hasVariantAttributesConfigured = categoryAttributes.some(a => a.is_variant);
     const submittedVariants = isFashionVariantCategory
       ? (colorGroups.length > 0 ? flattenedFashionVariants : [])
-      : (hasVariantAttributesConfigured && variants.length > 0 ? variants : []);
+      : (variants.length > 0 ? variants : []);
     const totalColorFiles = Object.values(colorFiles).reduce((sum, f) => sum + f.length, 0);
 
     // Generic (non-fashion) variants can carry their own image_url, uploaded
@@ -1483,25 +1667,49 @@ const typeIsOthers = isOthersCat(selectedProductType);
 
     const totalImagesCount = images.length + newFiles.length + totalColorFiles + variantImagesCount;
     if (totalImagesCount === 0) {
-      setError('Please upload at least one product image.');
+      failValidation('images', 'Product Images: please upload at least one product image.');
       return;
     }
 
-    if (mrpWarning) { setError(mrpWarning); return; }
-    if (!form.name || !form.name.trim()) { setError('Please enter a product name.'); return; }
+    if (mrpWarning) { failValidation('compare_price', `MRP / Compare Price (₹): ${mrpWarning}`); return; }
+
+    // Variant rows follow the same MRP rule as the main pricing section.
+    if (isFashionVariantCategory) {
+      for (const group of colorGroups) {
+        for (const sizeRow of group.sizes) {
+          const rowError = getVariantMrpError(sizeRow.price, sizeRow.compare_price);
+          if (rowError) {
+            const rowLabel = [group.color, sizeRow.size].filter(Boolean).join(' / ') || 'variant';
+            failValidation('colorGroups', `Fashion Variants → ${rowLabel}: ${rowError}`);
+            return;
+          }
+        }
+      }
+    } else {
+      for (const variant of variants) {
+        const rowError = getVariantMrpError(variant.price, variant.compare_price);
+        if (rowError) {
+          const rowLabel = Object.values(variant.variant_attributes || {}).join(' / ') || 'variant';
+          failValidation('variants', `Variants → ${rowLabel}: ${rowError}`);
+          return;
+        }
+      }
+    }
+    if (!form.name || !form.name.trim()) { failValidation('name', 'Product Name is required.'); return; }
+    if (!form.category_id) { failValidation('category_id', 'Category is required — please select a Category.'); return; }
     if (form.category_id === 'other') {
       if (!form.custom_category?.trim()) {
-        setError('Please specify a custom category.');
+        failValidation('custom_category', '"Specify Category Name" is required.');
         return;
       }
 
       if (!form.custom_subcategory?.trim()) {
-        setError('Please specify a custom subcategory.');
+        failValidation('custom_subcategory', '"Specify Subcategory" is required.');
         return;
       }
 
       if (!form.custom_product_type?.trim()) {
-        setError('Please specify a custom product type.');
+        failValidation('custom_product_type', '"Specify Product Type" is required.');
         return;
       }
     }
@@ -1509,33 +1717,33 @@ const typeIsOthers = isOthersCat(selectedProductType);
     if (form.category_id && form.category_id !== 'other') {
   const hasSubcategories = categories.filter(c => c.parent_id === Number(form.category_id)).length > 0;
   if (hasSubcategories && !form.subcategory_id) {
-    setError('Please select a subcategory.');
+    failValidation('subcategory_id', 'Subcategory is required — please select a Subcategory.');
     return;
   }
   if (form.subcategory_id) {
     const hasProductTypes = categories.filter(c => c.parent_id === Number(form.subcategory_id)).length > 0;
     if (hasProductTypes && !productTypeId) {
-      setError('Please select a product type.');
+      failValidation('product_type_id', 'Product Type is required — please select a Product Type.');
       return;
     }
   }
 
   if (subIsOthers && !form.custom_subcategory?.trim()) {
-    setError('Please enter your subcategory name.');
+    failValidation('custom_subcategory', '"Specify Subcategory" is required.');
     return;
   }
   if ((subIsOthers || typeIsOthers) && !form.custom_product_type?.trim()) {
-    setError('Please enter your product type name.');
+    failValidation('custom_product_type', '"Specify Product Type" is required.');
     return;
   }
 }
-    if (!form.price || parseFloat(form.price) <= 0) { setError('Please enter a valid price.'); return; }
-    if (!submittedVariants.length && (!form.stock_quantity || parseInt(form.stock_quantity) < 0)) { setError('Please enter a valid stock quantity.'); return; }
+    if (!form.price || parseFloat(form.price) <= 0) { failValidation('price', 'Selling Price (₹) must be greater than 0.'); return; }
+    if (!submittedVariants.length && (!form.stock_quantity || parseInt(form.stock_quantity) < 0)) { failValidation('stock_quantity', 'Stock Quantity is required and cannot be negative.'); return; }
 
     // Check general images limit for non-fashion products
     const generalImagesCount = images.filter(img => !img.color).length + newFiles.length;
     if (!isFashionVariantCategory && generalImagesCount > MAX_PRODUCT_IMAGES) {
-      setError(`You can upload up to ${MAX_PRODUCT_IMAGES} general product images only.`);
+      failValidation('images', `Product Images: you can upload up to ${MAX_PRODUCT_IMAGES} general product images only.`);
       return;
     }
 
@@ -1547,43 +1755,49 @@ const typeIsOthers = isOthersCat(selectedProductType);
         const existingColorCount = images.filter(img => img.color && String(img.color).trim().toLowerCase() === colorName).length;
         const pendingColorCount = (colorFiles[group.color] || []).length;
         if ((existingColorCount + pendingColorCount) > MAX_PRODUCT_IMAGES) {
-          setError(`You can upload up to ${MAX_PRODUCT_IMAGES} images for color '${group.color}' only.`);
+          failValidation('colorGroups', `Fashion Variants → color '${group.color}': you can upload up to ${MAX_PRODUCT_IMAGES} images only.`);
           return;
         }
       }
     }
     if (isFashionVariantCategory && colorGroups.length === 0) {
-      setError('Add at least one color variant for fashion products.');
+      failValidation('colorGroups', 'Fashion Variants (Color & Size): add at least one color group.');
       return;
     }
     if (isFashionVariantCategory && colorGroups.length > 0 && !flattenedFashionVariants.length) {
-      setError('Add at least one color with one size before saving fashion variants.');
+      failValidation('colorGroups', 'Fashion Variants (Color & Size): add at least one size row under a color group.');
       return;
     }
     if (isFashionVariantCategory && colorGroups.some((group) => !String(group.color || '').trim())) {
-      setError('Each color block needs a color name.');
+      failValidation('colorGroups', 'Fashion Variants (Color & Size): Color is required in every color block.');
       return;
     }
-    if (!form.hsn_code?.trim()) { setError('Please enter an HSN Code.'); return; }
-    if (!isEnrollmentSeller && (form.gst_rate === '' || form.gst_rate === null || form.gst_rate === undefined)) { setError('Please select a GST Rate.'); return; }
-    if (!form.weight || parseFloat(form.weight) <= 0) { setError('Please enter a valid weight greater than 0.'); return; }
-    if (!form.length || parseFloat(form.length) <= 0) { setError('Please enter a valid length greater than 0.'); return; }
-    if (!form.breadth || parseFloat(form.breadth) <= 0) { setError('Please enter a valid breadth greater than 0.'); return; }
-    if (!form.height || parseFloat(form.height) <= 0) { setError('Please enter a valid height greater than 0.'); return; }
+    if (!form.hsn_code?.trim()) { failValidation('hsn_code', 'HSN Code is required.'); return; }
+    if (!isEnrollmentSeller && (form.gst_rate === '' || form.gst_rate === null || form.gst_rate === undefined)) { failValidation('gst_rate', 'GST Rate (%) is required — please select a GST Rate.'); return; }
+    if (!form.weight || parseFloat(form.weight) <= 0) { failValidation('weight', 'Shipment Weight (kg) must be greater than 0.'); return; }
+    if (!form.length || parseFloat(form.length) <= 0) { failValidation('length', 'Shipment Length (L, in cm) must be greater than 0.'); return; }
+    if (!form.breadth || parseFloat(form.breadth) <= 0) { failValidation('breadth', 'Shipment Breadth (B, in cm) must be greater than 0.'); return; }
+    if (!form.height || parseFloat(form.height) <= 0) { failValidation('height', 'Shipment Height (H, in cm) must be greater than 0.'); return; }
     for (const dimKey of ['product_weight', 'product_length', 'product_breadth', 'product_height']) {
       const dimVal = form[dimKey];
       if (dimVal !== '' && dimVal !== null && dimVal !== undefined && parseFloat(dimVal) <= 0) {
-        setError('Product dimensions, if provided, must be greater than 0.');
+        failValidation(dimKey, `${PRODUCT_DIM_LABELS[dimKey]} must be greater than 0 when provided.`);
         return;
       }
     }
     if (shippingPreference === 'self') {
       if (form.delivery_type === 'fixed' && (!form.delivery_charge || parseFloat(form.delivery_charge) <= 0)) {
-        setError('Please enter a delivery charge for fixed delivery.');
+        failValidation('delivery_charge', 'Delivery Charge (₹) must be greater than 0 for fixed delivery.');
         return;
       }
       if (form.delivery_type === 'conditional' && (!form.delivery_charge || parseFloat(form.delivery_charge) <= 0 || !form.free_delivery_min_order || parseFloat(form.free_delivery_min_order) <= 0)) {
-        setError('Please enter delivery charge and free delivery threshold.');
+        const chargeMissing = !form.delivery_charge || parseFloat(form.delivery_charge) <= 0;
+        failValidation(
+          chargeMissing ? 'delivery_charge' : 'free_delivery_min_order',
+          chargeMissing
+            ? 'Delivery Charge (₹) must be greater than 0.'
+            : 'Free Delivery Above (₹) must be greater than 0.'
+        );
         return;
       }
     }
@@ -1615,7 +1829,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
         delivery_charge: shippingPreference === 'platform' ? 0 : (form.delivery_type === 'free' ? 0 : parseFloat(form.delivery_charge || 0)),
         free_delivery_min_order: shippingPreference === 'platform' ? null : (form.delivery_type === 'conditional' ? parseFloat(form.free_delivery_min_order || 0) : null),
         express_delivery_charge: shippingPreference === 'platform' ? null : (form.express_delivery_charge ? parseFloat(form.express_delivery_charge) : null),
-        shipping_rules: (shippingPreference === 'platform' || isEnrollmentSeller) ? [] : shippingRules.filter(r => r.state),
+        shipping_rules: shippingPreference === 'platform' ? [] : buildShippingRulesPayload(shippingRules),
         specifications: buildSpecifications(),
         hsn_code: form.hsn_code?.trim() || null,
         gst_rate: isEnrollmentSeller ? 0 : ((form.gst_rate === '' || form.gst_rate === null || form.gst_rate === undefined) ? null : form.gst_rate),
@@ -1668,8 +1882,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
       }
 
       dispatch(showToast({ message: isEdit ? 'Product updated!' : 'Product created!', severity: 'success' }));
-      // QUICK: go back to QUICK Products with the listing drawer open for this product
-      navigate(fromQuick ? `/quick/products?enable=${productId}` : '/products');
+      navigate('/products');
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -1688,26 +1901,34 @@ const typeIsOthers = isOthersCat(selectedProductType);
 
   const deliverySummary = getDeliverySummary(form);
 
-  submitRef.current = () => { if (!saving) handleSubmit(); };
-
   return (
     <Box>
       {/* Header */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 3 }}>
-        <IconButton onClick={() => navigate(fromQuick ? '/quick/products' : '/products')}>
+        <IconButton onClick={() => navigate('/products')}>
           <ArrowBackIcon />
         </IconButton>
         <Typography variant="h5" fontWeight={700}>
           {isEdit ? 'Edit Product' : 'Add New Product'}
         </Typography>
       </Box>
-      {fromQuick && !isEdit && (
-        <Alert severity="info" sx={{ mb: 3 }}>
-          Create the product here first. After you save, you'll go straight back to QUICK to set its QUICK price, stock and delivery areas.
+
+      {error && (
+        <Alert
+          severity="error"
+          sx={{ mb: 3 }}
+          onClose={() => { setError(''); setFieldErrors({}); }}
+          action={
+            Object.keys(fieldErrors).length > 0 ? (
+              <Button color="inherit" size="small" onClick={() => focusField(Object.keys(fieldErrors)[0])}>
+                Go to field
+              </Button>
+            ) : undefined
+          }
+        >
+          {error}
         </Alert>
       )}
-
-      {error && <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError('')}>{error}</Alert>}
 
       <Box component="form" onSubmit={handleSubmit} sx={formFocusStyles}>
         <Grid container spacing={3}>
@@ -1730,22 +1951,44 @@ const typeIsOthers = isOthersCat(selectedProductType);
                     onChange={handleChange('name')}
                     fullWidth required
                     placeholder="e.g. Running Shoes"
-                    error={!!nameError}
-                    helperText={nameError}
+                    inputRef={registerField('name')}
+                    error={!!nameError || !!fieldErrors.name}
+                    helperText={nameError || fieldErrors.name}
                     FormHelperTextProps={{
-                      sx: { color: nameError ? 'error.main' : 'text.secondary', fontWeight: nameError ? 600 : 400 }
+                      sx: {
+                        color: (nameError || fieldErrors.name) ? 'error.main' : 'text.secondary',
+                        fontWeight: (nameError || fieldErrors.name) ? 600 : 400,
+                      }
                     }}
                     sx={{ mb: 2 }}
                   />
 
-                  <TextField
-                    label="Description"
-                    value={form.description}
-                    onChange={handleChange('description')}
-                    fullWidth multiline rows={4}
-                    placeholder="Describe your product..."
-                    sx={{ mb: 2 }}
-                  />
+                  <Box sx={{ mb: 2 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.75, gap: 1 }}>
+                      <Typography variant="body2" color="text.secondary">
+                        Tip: press Enter for a new line and start points with <strong>*</strong> or <strong>-</strong> — buyers see them line by line.
+                      </Typography>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<OpenInFullIcon fontSize="small" />}
+                        onClick={() => { setDescDraft(form.description || ''); setDescDialogOpen(true); }}
+                        sx={{ ...secondaryButtonStyle, flexShrink: 0 }}
+                      >
+                        Expand Editor
+                      </Button>
+                    </Box>
+                    <TextField
+                      label="Description"
+                      value={form.description}
+                      onChange={handleChange('description')}
+                      fullWidth
+                      multiline
+                      minRows={6}
+                      maxRows={16}
+                      placeholder={'Describe your product...\n\n* Key point one\n* Key point two'}
+                    />
+                  </Box>
 
                   <Grid container spacing={2}>
                     {/* ── GST & HSN Fields ── */}
@@ -1756,12 +1999,15 @@ const typeIsOthers = isOthersCat(selectedProductType);
                         onChange={handleChange('hsn_code')}
                         fullWidth required
                         placeholder="e.g. 6404"
+                        inputRef={registerField('hsn_code')}
+                        error={!!fieldErrors.hsn_code}
+                        helperText={fieldErrors.hsn_code || ''}
                       />
                     </Grid>
 
                     {!isEnrollmentSeller && isGstProfileResolved && (
                       <Grid item xs={12} sm={6}>
-                        <FormControl fullWidth required>
+                        <FormControl fullWidth required ref={registerField('gst_rate')} error={!!fieldErrors.gst_rate}>
                           <InputLabel>GST Rate (%)</InputLabel>
                           <Select
                             value={form.gst_rate}
@@ -1777,6 +2023,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
                             <MenuItem value={18}>18%</MenuItem>
                             <MenuItem value={28}>28%</MenuItem>
                           </Select>
+                          {fieldErrors.gst_rate && <FormHelperText>{fieldErrors.gst_rate}</FormHelperText>}
                         </FormControl>
                       </Grid>
                     )}
@@ -1790,8 +2037,10 @@ const typeIsOthers = isOthersCat(selectedProductType);
                         onChange={handleChange('price')}
                         fullWidth required
                         placeholder="0.00"
-                        helperText={hasVariants ? "💡 Pre-fills default price for variant rows below. You can also change individual variant prices in the table." : undefined}
-                        FormHelperTextProps={{ sx: { color: hasVariants ? '#0b8457' : 'text.secondary', fontWeight: hasVariants ? 600 : 400 } }}
+                        inputRef={registerField('price')}
+                        error={!!fieldErrors.price}
+                        helperText={fieldErrors.price || (hasVariants ? "💡 Pre-fills default price for variant rows below. You can also change individual variant prices in the table." : undefined)}
+                        FormHelperTextProps={{ sx: { color: fieldErrors.price ? 'error.main' : (hasVariants ? '#0b8457' : 'text.secondary'), fontWeight: (fieldErrors.price || hasVariants) ? 600 : 400 } }}
                         inputProps={{ min: 0, step: 0.01 }}
                       />
                       <CommissionBadge price={form.price} />
@@ -1805,10 +2054,11 @@ const typeIsOthers = isOthersCat(selectedProductType);
                         onChange={handleChange('compare_price')}
                         fullWidth
                         placeholder="0.00"
-                        helperText={mrpWarning || "Original price (shown as strikethrough)"}
-                        FormHelperTextProps={{ sx: { color: mrpWarning ? '#e65100' : 'text.secondary' } }}
+                        inputRef={registerField('compare_price')}
+                        helperText={mrpWarning || fieldErrors.compare_price || "Original price (shown as strikethrough)"}
+                        FormHelperTextProps={{ sx: { color: mrpWarning ? '#e65100' : (fieldErrors.compare_price ? 'error.main' : 'text.secondary'), fontWeight: (mrpWarning || fieldErrors.compare_price) ? 600 : 400 } }}
                         inputProps={{ min: 0, step: 0.01 }}
-                        error={!!mrpWarning}
+                        error={!!mrpWarning || !!fieldErrors.compare_price}
                       />
                     </Grid>
                     {form.price && Number(form.price) > 0 && (
@@ -1832,8 +2082,10 @@ const typeIsOthers = isOthersCat(selectedProductType);
                         required={!hasVariants}
                         disabled={hasVariants}
                         placeholder={hasVariants ? "Managed per variant" : "0"}
-                        helperText={hasVariants ? "📦 Stock is managed per variant in the section below." : "Base product inventory count"}
-                        FormHelperTextProps={{ sx: { color: hasVariants ? 'warning.main' : 'text.secondary', fontWeight: hasVariants ? 600 : 400 } }}
+                        inputRef={registerField('stock_quantity')}
+                        error={!!fieldErrors.stock_quantity}
+                        helperText={fieldErrors.stock_quantity || (hasVariants ? "📦 Stock is managed per variant in the section below." : "Base product inventory count")}
+                        FormHelperTextProps={{ sx: { color: fieldErrors.stock_quantity ? 'error.main' : (hasVariants ? 'warning.main' : 'text.secondary'), fontWeight: (fieldErrors.stock_quantity || hasVariants) ? 600 : 400 } }}
                         inputProps={{ min: 0 }}
                       />
                     </Grid>
@@ -1867,22 +2119,10 @@ const typeIsOthers = isOthersCat(selectedProductType);
 {/* ── Category Selection ── */}
 <Grid item xs={12} sm={6}>
 <Autocomplete
+  ref={registerField('category_id')}
   fullWidth
   openOnFocus
   autoHighlight
-  ref={categoryBoxRef}
-  onOpen={() => setCategoryOpen(true)}
-  onClose={() => setCategoryOpen(false)}
-  slotProps={{
-    popper: {
-      placement: 'bottom-start',
-      modifiers: [
-        { name: 'flip', enabled: false },
-        { name: 'preventOverflow', enabled: false },
-      ],
-      style: { width: categoryOpen ? categoryBoxRef.current?.getBoundingClientRect().width : undefined, zIndex: 1400 },
-    },
-  }}
   options={categoryOptions}
   getOptionLabel={(opt) => opt?.name || ''}
   isOptionEqualToValue={(opt, val) => String(opt.id) === String(val.id)}
@@ -1896,6 +2136,8 @@ const typeIsOthers = isOthersCat(selectedProductType);
       label="Category (type to search)"
       required
       placeholder="Search category..."
+      error={!!fieldErrors.category_id}
+      helperText={fieldErrors.category_id || ''}
       InputProps={{
         ...params.InputProps,
         startAdornment: (
@@ -1921,6 +2163,9 @@ const typeIsOthers = isOthersCat(selectedProductType);
                             fullWidth
                             required
                             placeholder="e.g. Handmade Crafts"
+                            inputRef={registerField('custom_category')}
+                            error={!!fieldErrors.custom_category}
+                            helperText={fieldErrors.custom_category || ''}
                           />
                         </Grid>
 
@@ -1933,6 +2178,9 @@ const typeIsOthers = isOthersCat(selectedProductType);
                             fullWidth
                             required
                             placeholder="e.g. Handmade Home Decor"
+                            inputRef={registerField('custom_subcategory')}
+                            error={!!fieldErrors.custom_subcategory}
+                            helperText={fieldErrors.custom_subcategory || ''}
                           />
                         </Grid>
 
@@ -1945,6 +2193,9 @@ const typeIsOthers = isOthersCat(selectedProductType);
                             fullWidth
                             required
                             placeholder="e.g. Wall Hanging"
+                            inputRef={registerField('custom_product_type')}
+                            error={!!fieldErrors.custom_product_type}
+                            helperText={fieldErrors.custom_product_type || ''}
                           />
                         </Grid>
                       </>
@@ -1953,7 +2204,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
 
                     {form.category_id && form.category_id !== 'other' && categories.filter(c => c.parent_id === Number(form.category_id)).length > 0 && (
                     <Grid item xs={12} sm={6}>
-                     <FormControl fullWidth required>
+                     <FormControl fullWidth required ref={registerField('subcategory_id')} error={!!fieldErrors.subcategory_id}>
                       <InputLabel id="subcat-label">Subcategory </InputLabel>
                       <Select
                         labelId="subcat-label"
@@ -1970,6 +2221,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
                               }));
 
                               // Clear attributes belonging to previous selection
+                              variantInputTouchedRef.current = false;
                               setCategoryAttributes([]);
                               setAttributeValues({});
                               setVariantAttributeValues({});
@@ -1984,13 +2236,14 @@ const typeIsOthers = isOthersCat(selectedProductType);
                               <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>
                             ))}
                           </Select>
+                          {fieldErrors.subcategory_id && <FormHelperText>{fieldErrors.subcategory_id}</FormHelperText>}
                         </FormControl>
                       </Grid>
                     )}
 
                     {form.subcategory_id && categories.filter(c => c.parent_id === Number(form.subcategory_id)).length > 0 && (
   <Grid item xs={12} sm={6}>
-    <FormControl fullWidth required>
+    <FormControl fullWidth required ref={registerField('product_type_id')} error={!!fieldErrors.product_type_id}>
       <InputLabel id="type-label">Product Type </InputLabel>
       <Select
         labelId="type-label"
@@ -2002,6 +2255,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
                               setProductTypeId(val);
                               setForm(prev => ({ ...prev, custom_product_type: '' }));
                               // Clear old attributes/variants
+                              variantInputTouchedRef.current = false;
                               setCategoryAttributes([]);
                               setAttributeValues({});
                               setVariantAttributeValues({});
@@ -2015,6 +2269,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
                               <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>
                             ))}
                           </Select>
+                          {fieldErrors.product_type_id && <FormHelperText>{fieldErrors.product_type_id}</FormHelperText>}
                         </FormControl>
                       </Grid>
                     )}
@@ -2026,6 +2281,9 @@ const typeIsOthers = isOthersCat(selectedProductType);
                           onChange={handleChange('custom_subcategory')}
                           fullWidth required
                           placeholder="Enter your subcategory name"
+                          inputRef={registerField('custom_subcategory')}
+                          error={!!fieldErrors.custom_subcategory}
+                          helperText={fieldErrors.custom_subcategory || ''}
                         />
                       </Grid>
                     )}
@@ -2038,6 +2296,9 @@ const typeIsOthers = isOthersCat(selectedProductType);
                           onChange={handleChange('custom_product_type')}
                           fullWidth required
                           placeholder="Enter your product type name"
+                          inputRef={registerField('custom_product_type')}
+                          error={!!fieldErrors.custom_product_type}
+                          helperText={fieldErrors.custom_product_type || ''}
                         />
                       </Grid>
                     )}
@@ -2061,6 +2322,9 @@ const typeIsOthers = isOthersCat(selectedProductType);
                         onChange={handleChange('product_weight')}
                         fullWidth
                         placeholder="e.g. 12.5"
+                        inputRef={registerField('product_weight')}
+                        error={!!fieldErrors.product_weight}
+                        helperText={fieldErrors.product_weight || ''}
                         inputProps={{ min: 0, step: 0.01 }}
                       />
                     </Grid>
@@ -2069,10 +2333,15 @@ const typeIsOthers = isOthersCat(selectedProductType);
                         Product Size (L x B x H in cm)
                       </Typography>
                       <Box sx={{ display: 'flex', gap: 1 }}>
-                        <TextField size="small" placeholder="L" type="number" value={form.product_length} onChange={handleChange('product_length')} inputProps={{ min: 0 }} />
-                        <TextField size="small" placeholder="B" type="number" value={form.product_breadth} onChange={handleChange('product_breadth')} inputProps={{ min: 0 }} />
-                        <TextField size="small" placeholder="H" type="number" value={form.product_height} onChange={handleChange('product_height')} inputProps={{ min: 0 }} />
+                        <TextField size="small" placeholder="L" type="number" value={form.product_length} onChange={handleChange('product_length')} inputProps={{ min: 0 }} inputRef={registerField('product_length')} error={!!fieldErrors.product_length} />
+                        <TextField size="small" placeholder="B" type="number" value={form.product_breadth} onChange={handleChange('product_breadth')} inputProps={{ min: 0 }} inputRef={registerField('product_breadth')} error={!!fieldErrors.product_breadth} />
+                        <TextField size="small" placeholder="H" type="number" value={form.product_height} onChange={handleChange('product_height')} inputProps={{ min: 0 }} inputRef={registerField('product_height')} error={!!fieldErrors.product_height} />
                       </Box>
+                      {(fieldErrors.product_length || fieldErrors.product_breadth || fieldErrors.product_height) && (
+                        <Typography variant="caption" sx={{ display: 'block', mt: 0.75, color: 'error.main', fontWeight: 600 }}>
+                          {fieldErrors.product_length || fieldErrors.product_breadth || fieldErrors.product_height}
+                        </Typography>
+                      )}
                     </Grid>
                   </Grid>
                 </CardContent>
@@ -2095,6 +2364,9 @@ const typeIsOthers = isOthersCat(selectedProductType);
                         fullWidth
                         required
                         placeholder="e.g. 0.5"
+                        inputRef={registerField('weight')}
+                        error={!!fieldErrors.weight}
+                        helperText={fieldErrors.weight || ''}
                         inputProps={{ min: 0, step: 0.001 }}
                       />
                     </Grid>
@@ -2103,10 +2375,15 @@ const typeIsOthers = isOthersCat(selectedProductType);
                         Dimensions (L x B x H in cm) (For Shipment after package) *
                       </Typography>
                       <Box sx={{ display: 'flex', gap: 1 }}>
-                        <TextField size="small" placeholder="L" type="number" required value={form.length} onChange={handleChange('length')} inputProps={{ min: 0 }} />
-                        <TextField size="small" placeholder="B" type="number" required value={form.breadth} onChange={handleChange('breadth')} inputProps={{ min: 0 }} />
-                        <TextField size="small" placeholder="H" type="number" required value={form.height} onChange={handleChange('height')} inputProps={{ min: 0 }} />
+                        <TextField size="small" placeholder="L" type="number" required value={form.length} onChange={handleChange('length')} inputProps={{ min: 0 }} inputRef={registerField('length')} error={!!fieldErrors.length} />
+                        <TextField size="small" placeholder="B" type="number" required value={form.breadth} onChange={handleChange('breadth')} inputProps={{ min: 0 }} inputRef={registerField('breadth')} error={!!fieldErrors.breadth} />
+                        <TextField size="small" placeholder="H" type="number" required value={form.height} onChange={handleChange('height')} inputProps={{ min: 0 }} inputRef={registerField('height')} error={!!fieldErrors.height} />
                       </Box>
+                      {(fieldErrors.length || fieldErrors.breadth || fieldErrors.height) && (
+                        <Typography variant="caption" sx={{ display: 'block', mt: 0.75, color: 'error.main', fontWeight: 600 }}>
+                          {fieldErrors.length || fieldErrors.breadth || fieldErrors.height}
+                        </Typography>
+                      )}
                     </Grid>
                   </Grid>
                 </CardContent>
@@ -2147,7 +2424,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
                           </Typography>
                         </Alert>
                         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-                          <Typography variant="subtitle2" fontWeight={700}>Fashion Variants (Color & Size)</Typography>
+                          <Typography variant="subtitle2" fontWeight={700} ref={registerField('colorGroups')}>Fashion Variants (Color & Size)</Typography>
                           <Button variant="outlined" size="small" startIcon={<AddIcon />} onClick={addColorGroup} sx={secondaryButtonStyle}>
                             Add Color Group
                           </Button>
@@ -2158,7 +2435,9 @@ const typeIsOthers = isOthersCat(selectedProductType);
                             const sizeLabel = sizeAttribute?.name || 'Size';
                             const colorOptions = colorAttribute?.options || [];
                             const sizeOptions = sizeAttribute?.options || [];
-                            const existingColorImages = images.filter(img => img.color === group.color);
+                            const existingColorImages = images.filter(
+                              img => img.color && normalizeCategoryText(img.color) === normalizeCategoryText(group.color)
+                            );
                             const selectedColorsInOtherGroups = colorGroups
                               .filter((g, idx) => idx !== groupIndex && g.color)
                               .map(g => g.color);
@@ -2259,7 +2538,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
 
                                   {group.sizes.length > 0 ? (
                                     <TableContainer sx={{ overflowX: 'auto' }}>
-                                      <Table size="small" sx={{ minWidth: 600 }}>
+                                      <Table size="small" sx={{ minWidth: 760 }}>
                                         <TableHead>
                                           <TableRow>
                                             <TableCell sx={{ minWidth: 120 }}>{sizeLabel}</TableCell>
@@ -2271,7 +2550,9 @@ const typeIsOthers = isOthersCat(selectedProductType);
                                           </TableRow>
                                         </TableHead>
                                         <TableBody>
-                                          {group.sizes.map((sizeRow, sizeIndex) => (
+                                          {group.sizes.map((sizeRow, sizeIndex) => {
+                                            const sizeMrpError = getVariantMrpError(sizeRow.price, sizeRow.compare_price);
+                                            return (
                                             <TableRow key={sizeIndex}>
                                               <TableCell>
                                                 {sizeOptions.length > 0 ? (
@@ -2296,11 +2577,11 @@ const typeIsOthers = isOthersCat(selectedProductType);
                                                 <TextField size="small" type="number" value={sizeRow.stock_quantity} onChange={(e) => updateColorGroupSize(groupIndex, sizeIndex, 'stock_quantity', e.target.value)} inputProps={{ min: 0 }} />
                                               </TableCell>
                                               <TableCell>
-                                                <TextField size="small" type="number" value={sizeRow.price} onChange={(e) => updateColorGroupSize(groupIndex, sizeIndex, 'price', e.target.value)} inputProps={{ min: 0, step: 0.01 }} />
+                                                <TextField size="small" type="number" value={sizeRow.price} onChange={(e) => updateColorGroupSize(groupIndex, sizeIndex, 'price', e.target.value)} inputProps={{ min: 0, step: 0.01 }} error={!!sizeMrpError} />
                                                 <VariantNetPayout price={sizeRow.price} gstRate={isEnrollmentSeller ? 0 : form.gst_rate} isEnrollmentSeller={isEnrollmentSeller} />
                                               </TableCell>
                                               <TableCell>
-                                                <TextField size="small" type="number" value={sizeRow.compare_price || ''} onChange={(e) => updateColorGroupSize(groupIndex, sizeIndex, 'compare_price', e.target.value)} inputProps={{ min: 0, step: 0.01 }} />
+                                                <TextField size="small" type="number" value={sizeRow.compare_price || ''} onChange={(e) => updateColorGroupSize(groupIndex, sizeIndex, 'compare_price', e.target.value)} inputProps={{ min: 0, step: 0.01 }} error={!!sizeMrpError} helperText={sizeMrpError || ''} />
                                               </TableCell>
                                               <TableCell>
                                                 <TextField size="small" placeholder="SKU" value={sizeRow.sku || ''} onChange={(e) => updateColorGroupSize(groupIndex, sizeIndex, 'sku', e.target.value)} />
@@ -2311,7 +2592,8 @@ const typeIsOthers = isOthersCat(selectedProductType);
                                                 </IconButton>
                                               </TableCell>
                                             </TableRow>
-                                          ))}
+                                            );
+                                          })}
                                         </TableBody>
                                       </Table>
                                     </TableContainer>
@@ -2347,7 +2629,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
                           </Typography>
                         </Alert>
                         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-                          <Typography variant="subtitle2" fontWeight={700}>Product Variants</Typography>
+                          <Typography variant="subtitle2" fontWeight={700} ref={registerField('variants')}>Product Variants</Typography>
                           <Button variant="outlined" size="small" onClick={generateVariants} sx={secondaryButtonStyle}>Generate Combinations</Button>
                         </Box>
 
@@ -2366,18 +2648,20 @@ const typeIsOthers = isOthersCat(selectedProductType);
                                 </TableRow>
                               </TableHead>
                               <TableBody>
-                                {variants.map((variant, idx) => (
+                                {variants.map((variant, idx) => {
+                                  const variantMrpError = getVariantMrpError(variant.price, variant.compare_price);
+                                  return (
                                   <TableRow key={idx}>
                                     <TableCell>{Object.entries(variant.variant_attributes).map(([k, v]) => `${v}`).join(' / ')}</TableCell>
                                     <TableCell>
                                       <TextField size="small" placeholder="SKU" value={variant.sku || ''} onChange={(e) => updateVariant(idx, 'sku', e.target.value)} />
                                     </TableCell>
                                     <TableCell>
-                                      <TextField size="small" type="number" placeholder="Price" value={variant.price} onChange={(e) => updateVariant(idx, 'price', e.target.value)} inputProps={{ min: 0 }} />
+                                      <TextField size="small" type="number" placeholder="Price" value={variant.price} onChange={(e) => updateVariant(idx, 'price', e.target.value)} inputProps={{ min: 0 }} error={!!variantMrpError} />
                                       <VariantNetPayout price={variant.price} gstRate={isEnrollmentSeller ? 0 : form.gst_rate} isEnrollmentSeller={isEnrollmentSeller} />
                                     </TableCell>
                                     <TableCell>
-                                      <TextField size="small" type="number" placeholder="Compare" value={variant.compare_price || ''} onChange={(e) => updateVariant(idx, 'compare_price', e.target.value)} inputProps={{ min: 0 }} />
+                                      <TextField size="small" type="number" placeholder="Compare" value={variant.compare_price || ''} onChange={(e) => updateVariant(idx, 'compare_price', e.target.value)} inputProps={{ min: 0 }} error={!!variantMrpError} helperText={variantMrpError || ''} />
                                     </TableCell>
                                     <TableCell>
                                       <TextField size="small" type="number" placeholder="Stock" value={variant.stock_quantity} onChange={(e) => updateVariant(idx, 'stock_quantity', e.target.value)} inputProps={{ min: 0 }} />
@@ -2391,7 +2675,8 @@ const typeIsOthers = isOthersCat(selectedProductType);
                                       </IconButton>
                                     </TableCell>
                                   </TableRow>
-                                ))}
+                                  );
+                                })}
                               </TableBody>
                             </Table>
                           </TableContainer>
@@ -2457,6 +2742,9 @@ const typeIsOthers = isOthersCat(selectedProductType);
                             value={form.delivery_charge}
                             onChange={handleChange('delivery_charge')}
                             fullWidth
+                            inputRef={registerField('delivery_charge')}
+                            error={!!fieldErrors.delivery_charge}
+                            helperText={fieldErrors.delivery_charge || ''}
                             inputProps={{ min: 0, step: 0.01 }}
                           />
                         </Grid>
@@ -2468,11 +2756,55 @@ const typeIsOthers = isOthersCat(selectedProductType);
                               value={form.free_delivery_min_order}
                               onChange={handleChange('free_delivery_min_order')}
                               fullWidth
+                              inputRef={registerField('free_delivery_min_order')}
+                              error={!!fieldErrors.free_delivery_min_order}
+                              helperText={fieldErrors.free_delivery_min_order || ''}
                               inputProps={{ min: 0, step: 0.01 }}
                             />
                           </Grid>
                         )}
                       </Grid>
+                    )}
+
+                    {/* Enrollment ID sellers: intrastate only, so the state is locked to their
+                        registered state and only pincode-level overrides are configurable. */}
+                    {form.delivery_type !== 'free' && isEnrollmentSeller && (
+                      <Box sx={{ mt: 3 }}>
+                        <Typography variant="body2" fontWeight={700} sx={{ mb: 1 }}>
+                          District / Pincode Delivery Charges
+                        </Typography>
+                        {lockedSellerState ? (
+                          <>
+                            <TextField
+                              size="small"
+                              label="State"
+                              value={lockedSellerState}
+                              disabled
+                              InputProps={{ readOnly: true }}
+                              helperText="Your registered state. Enrollment ID sellers deliver within this state only."
+                              sx={{ mb: 2, width: { xs: '100%', sm: 320 } }}
+                            />
+                            <PincodeRulesEditor
+                              state={lockedSellerState}
+                              value={lockedStateRule?.pincode_rules || []}
+                              onChange={(nextGroups) => setShippingRules((prev) => {
+                                const base = prev.find((r) => r.state === lockedSellerState) || prev[0];
+                                return [{
+                                  state: lockedSellerState,
+                                  delivery_type: base?.delivery_type || form.delivery_type || 'fixed',
+                                  delivery_charge: base?.delivery_charge ?? '',
+                                  free_delivery_min_order: base?.free_delivery_min_order ?? '',
+                                  pincode_rules: nextGroups,
+                                }];
+                              })}
+                            />
+                          </>
+                        ) : (
+                          <Alert severity="info">
+                            Add your registered state in your seller profile to set district and pincode delivery charges.
+                          </Alert>
+                        )}
+                      </Box>
                     )}
 
                     {/* State-wise Shipping Rules (only for GSTIN sellers; Enrollment ID sellers use single common charge) */}
@@ -2485,7 +2817,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
                             size="small"
                             startIcon={<AddIcon />}
                             sx={secondaryButtonStyle}
-                            onClick={() => setShippingRules(prev => [...prev, { state: '', delivery_type: 'free', delivery_charge: '', free_delivery_min_order: '' }])}
+                            onClick={() => setShippingRules(prev => [...prev, { state: '', delivery_type: 'free', delivery_charge: '', free_delivery_min_order: '', pincode_rules: [] }])}
                           >
                             Add State Rule
                           </Button>
@@ -2498,12 +2830,14 @@ const typeIsOthers = isOthersCat(selectedProductType);
                                   <TableCell>State</TableCell>
                                   <TableCell>Type</TableCell>
                                   <TableCell>Charge / Threshold</TableCell>
+                                  <TableCell>Pincodes</TableCell>
                                   <TableCell align="right">Action</TableCell>
                                 </TableRow>
                               </TableHead>
                               <TableBody>
                                 {shippingRules.map((rule, idx) => (
-                                  <TableRow key={idx}>
+                                  <Fragment key={idx}>
+                                  <TableRow>
                                     <TableCell sx={{ minWidth: 220 }}>
   <Autocomplete
     size="small"
@@ -2514,7 +2848,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
     value={rule.state || null}
     onChange={(_, newVal) => {
       setShippingRules(prev =>
-        prev.map((r, i) => (i === idx ? { ...r, state: newVal || '' } : r))
+        prev.map((r, i) => (i === idx ? { ...r, state: newVal || '', pincode_rules: [] } : r))
       );
     }}
     getOptionDisabled={(option) =>
@@ -2590,12 +2924,48 @@ const typeIsOthers = isOthersCat(selectedProductType);
                                         )}
                                       </Box>
                                     </TableCell>
+                                    <TableCell sx={{ minWidth: 170 }}>
+                                      <Button
+                                        size="small"
+                                        variant={expandedPincodeRules[idx] ? "contained" : "outlined"}
+                                        disabled={!rule.state}
+                                        sx={{
+                                          ...(expandedPincodeRules[idx] ? primaryButtonStyle : secondaryButtonStyle),
+                                          height: 40,
+                                          whiteSpace: "nowrap",
+                                          px: 1.5,
+                                        }}
+                                        endIcon={<ExpandMoreIcon sx={{ transform: expandedPincodeRules[idx] ? "rotate(180deg)" : "none", transition: "transform .2s" }} />}
+                                        onClick={() => setExpandedPincodeRules(prev => ({ ...prev, [idx]: !prev[idx] }))}
+                                      >
+                                        {(rule.pincode_rules || []).length > 0
+                                          ? `${(rule.pincode_rules || []).reduce((n, g) => n + (g.pincodes?.length || 0), 0)} pincodes`
+                                          : "Add"}
+                                      </Button>
+                                    </TableCell>
                                     <TableCell align="right">
-                                      <IconButton size="small" color="error" onClick={() => setShippingRules(prev => prev.filter((_, i) => i !== idx))}>
+                                      <IconButton size="small" color="error" onClick={() => {
+                                        setShippingRules(prev => prev.filter((_, i) => i !== idx));
+                                        setExpandedPincodeRules({});
+                                      }}>
                                         <DeleteIcon fontSize="small" />
                                       </IconButton>
                                     </TableCell>
                                   </TableRow>
+                                  {expandedPincodeRules[idx] && (
+                                    <TableRow>
+                                      <TableCell colSpan={5} sx={{ bgcolor: "background.default", py: 2 }}>
+                                        <PincodeRulesEditor
+                                          state={rule.state}
+                                          value={rule.pincode_rules || []}
+                                          onChange={(nextGroups) => setShippingRules(prev =>
+                                            prev.map((r, i) => (i === idx ? { ...r, pincode_rules: nextGroups } : r))
+                                          )}
+                                        />
+                                      </TableCell>
+                                    </TableRow>
+                                  )}
+                                  </Fragment>
                                 ))}
                               </TableBody>
                             </Table>
@@ -2695,7 +3065,7 @@ const typeIsOthers = isOthersCat(selectedProductType);
               {/* General images gallery */}
               <Card sx={{ mb: 3 }}>
                 <CardContent>
-                  <Typography variant="h6" fontWeight={700} gutterBottom>Product Images (General)</Typography>
+                  <Typography variant="h6" fontWeight={700} gutterBottom ref={registerField('images')}>Product Images (General)</Typography>
                   <Divider sx={{ mb: 2 }} />
 
                   {hasVariants ? (
@@ -2854,6 +3224,63 @@ const typeIsOthers = isOthersCat(selectedProductType);
           </Grid>
         </Grid>
       </Box>
+
+      {/* Roomy description editor — line breaks and bullet points are kept as typed. */}
+      <Dialog
+        open={descDialogOpen}
+        onClose={() => setDescDialogOpen(false)}
+        fullWidth
+        maxWidth="md"
+      >
+        <DialogTitle sx={{ fontWeight: 700 }}>Product Description</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Press Enter for a new line. Start a line with <strong>*</strong> or <strong>-</strong> to make it a bullet
+            point — buyers see your points exactly line by line.
+          </Typography>
+          <TextField
+            value={descDraft}
+            onChange={(e) => setDescDraft(e.target.value)}
+            fullWidth
+            multiline
+            minRows={14}
+            maxRows={24}
+            autoFocus
+            placeholder={'* 100% cotton fabric\n* Machine washable\n* Available in 5 colours'}
+            sx={formFocusStyles}
+          />
+          {descDraft.trim() && (
+            <Box sx={{ mt: 2.5 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
+                Preview (as buyers will see it)
+              </Typography>
+              <Box
+                sx={{
+                  mt: 0.75, p: 1.5, borderRadius: 2, border: '1px solid',
+                  borderColor: 'divider', bgcolor: 'background.default',
+                  whiteSpace: 'pre-line', wordBreak: 'break-word',
+                  fontSize: 14, lineHeight: 1.8,
+                }}
+              >
+                {descDraft}
+              </Box>
+            </Box>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button onClick={() => setDescDialogOpen(false)} sx={secondaryButtonStyle}>Cancel</Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              setForm(prev => ({ ...prev, description: descDraft }));
+              setDescDialogOpen(false);
+            }}
+            sx={primaryButtonStyle}
+          >
+            Done
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 };

@@ -775,7 +775,8 @@ const SellerLayout = () => {
     <Box
       sx={{
         display: 'flex',
-        height: '100%',
+        minHeight: '100%',
+        height: { xs: 'auto', md: '100%' },
         width: '100%',
         bgcolor: 'background.default',
       }}
@@ -830,7 +831,7 @@ const SellerLayout = () => {
           flex: 1,
           display: 'flex',
           flexDirection: 'column',
-          overflow: 'hidden',
+          overflow: { xs: 'visible', md: 'hidden' },
           minWidth: 0,
         }}
       >
@@ -838,6 +839,7 @@ const SellerLayout = () => {
           position={isProductFormPage ? 'sticky' : 'static'}
           elevation={0}
           sx={{
+            position: { xs: 'sticky', md: isProductFormPage ? 'sticky' : 'static' },
             top: 0,
             zIndex: (theme) => ({
               xs: theme.zIndex.appBar,
@@ -1202,8 +1204,10 @@ const SellerLayout = () => {
           component="main"
           sx={{
             flex: 1,
-            overflow: 'auto',
+            minWidth: 0,
+            overflow: { xs: 'visible', md: 'auto' }, 
             p: { xs: 2, md: 3 },
+            pb: { xs: 'calc(80px + env(safe-area-inset-bottom, 0px))', md: 3 },
             scrollbarWidth: 'none',
             msOverflowStyle: 'none',
             '&::-webkit-scrollbar': { display: 'none' }

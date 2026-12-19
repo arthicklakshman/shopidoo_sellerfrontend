@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
+import ResponsivePagination from '../../components/common/ResponsivePagination/ResponsivePagination';
 import {
   Box, Card, Grid, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
-  Typography, IconButton, Tooltip, Pagination, Rating, Button,
+  Typography, IconButton, Tooltip, Rating, Button,
   Dialog, DialogTitle, DialogContent, DialogActions,
   Avatar, Stack, TextField,
 } from '@mui/material';
@@ -307,8 +308,8 @@ const SellerReviews = () => {
         </TableContainer>
 
         {pagination.totalPages > 1 && (
-          <Box sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>
-            <Pagination
+          <Box sx={{ display: 'flex', justifyContent: 'center', px: { xs: 1, sm: 2 }, py: 2, width: '100%' }}>
+            <ResponsivePagination
               count={pagination.totalPages}
               page={page}
               onChange={(_, v) => setPage(v)}

@@ -447,11 +447,15 @@ const SellerReturns = () => {
 
                 <TableCell>
                   <Typography variant="body2" fontWeight={700} color="primary.main">
-                    {formatCurrency(
-                      typeof req.seller_wallet_amount === 'object'
-                        ? req.seller_wallet_amount.netAmount
-                        : (req.seller_wallet_amount || req.net_payout || req.orderItem?.total_price || req.order?.total_amount || 0)
-                    )}
+                   {formatCurrency(
+  (req.seller_wallet_amount && typeof req.seller_wallet_amount === 'object'
+    ? req.seller_wallet_amount.netAmount
+    : req.seller_wallet_amount)
+  || req.net_payout
+  || req.orderItem?.total_price
+  || req.order?.total_amount
+  || 0
+)}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" display="block">
                     Net Wallet (Gross: {formatCurrency(req.gross_amount || req.orderItem?.total_price || req.order?.total_amount || 0)})
