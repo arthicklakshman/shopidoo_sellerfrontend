@@ -334,15 +334,15 @@ const SellerCMS = () => {
         Create and manage promotional banners for your store
       </Typography>
 
-<Grid container spacing={3} mb={3}>
-        <Grid item xs={12} sm={6}>
-          <Card sx={{ p: 3, bgcolor: 'background.paper', border: 1, borderColor: 'divider' }}>
+<Grid container spacing={{ xs: 1.5, sm: 3 }} mb={3}>
+        <Grid item xs={6} sm={6}>
+          <Card sx={{ p: { xs: 1.5, sm: 3 }, bgcolor: 'background.paper', border: 1, borderColor: 'divider' }}>
             <Typography variant="body2" color="text.secondary">Total Banners</Typography>
             <Typography variant="h5" fontWeight={700} color="text.primary">{banners.length}</Typography>
           </Card>
         </Grid>
-        <Grid item xs={12} sm={6}>
-          <Card sx={{ p: 3, bgcolor: 'background.paper', border: 1, borderColor: 'divider' }}>
+        <Grid item xs={6} sm={6}>
+          <Card sx={{ p: { xs: 1.5, sm: 3 }, bgcolor: 'background.paper', border: 1, borderColor: 'divider' }}>
             <Typography variant="body2" color="text.secondary">Active Banners</Typography>
             <Typography variant="h5" fontWeight={700} color="text.primary">{activeBanners}</Typography>
           </Card>

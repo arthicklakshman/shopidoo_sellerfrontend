@@ -114,33 +114,33 @@ export const PageHeader = ({ eyebrow, title, subtitle, actions }) => (
     {actions && <Stack direction="row" spacing={1.25} alignItems="center" flexWrap="wrap" useFlexGap>{actions}</Stack>}
   </Box>
 );
-
 export const StatCard = ({ label, value, change, icon: Icon, tone = 'purple', hint }) => {
   const t = TONES[tone] || TONES.purple;
   const up = Number(change) >= 0;
   return (
-    <Card sx={{ ...cardSx, p: 2.25, display: 'flex', gap: 2, alignItems: 'flex-start', height: '100%' }}>
+    <Card sx={{ ...cardSx, p: { xs: 1.5, sm: 2.25 }, display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: { xs: 1, sm: 2 }, alignItems: 'flex-start', height: '100%' }}>
       {Icon && (
-        <Box sx={{ width: 40, height: 40, borderRadius: '10px', bgcolor: t.bg, color: t.fg, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+        <Box sx={{ width: { xs: 32, sm: 40 }, height: { xs: 32, sm: 40 }, borderRadius: '10px', bgcolor: t.bg, color: t.fg, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
           <Icon fontSize="small" />
         </Box>
       )}
       <Box sx={{ minWidth: 0 }}>
-        <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>{label}</Typography>
-        <Typography sx={{ fontSize: 26, fontWeight: 700, lineHeight: 1.2, mt: 0.25 }}>{value}</Typography>
+        <Typography sx={{ fontSize: { xs: 12, sm: 13 }, color: 'text.secondary', lineHeight: 1.3 }}>{label}</Typography>
+        <Typography sx={{ fontSize: { xs: 20, sm: 26 }, fontWeight: 700, lineHeight: 1.2, mt: 0.25 }}>{value}</Typography>
         {change !== null && change !== undefined ? (
-          <Typography sx={{ fontSize: 12, mt: 0.5, color: 'text.secondary' }}>
+          <Typography sx={{ fontSize: { xs: 11, sm: 12 }, mt: 0.5, color: 'text.secondary', lineHeight: 1.3 }}>
             <Box component="span" sx={{ color: up ? '#16A34A' : '#E5484D', fontWeight: 600 }}>
               {up ? '+' : ''}{change}%
             </Box>{' '}vs previous period
           </Typography>
         ) : hint ? (
-          <Typography sx={{ fontSize: 12, mt: 0.5, color: 'text.secondary' }}>{hint}</Typography>
+          <Typography sx={{ fontSize: { xs: 11, sm: 12 }, mt: 0.5, color: 'text.secondary', lineHeight: 1.3 }}>{hint}</Typography>
         ) : null}
       </Box>
     </Card>
   );
 };
+
 
 export const ToneChip = ({ label, tone = 'grey', dot = true }) => {
   const t = TONES[tone] || TONES.grey;

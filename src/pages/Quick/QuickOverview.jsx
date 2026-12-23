@@ -55,9 +55,9 @@ const QuickOverview = () => {
         <DateRangeButton value={range} onChange={setRange} />
       </Stack>
 
-      <Grid container spacing={2}>
+      <Grid container spacing={{ xs: 1.5, sm: 2 }}>
         {CARDS.map((c) => (
-          <Grid item xs={12} sm={6} md={4} key={c.key}>
+          <Grid item xs={6} sm={6} md={4} key={c.key}>
             {!data ? <Skeleton variant="rounded" height={104} sx={{ borderRadius: '14px' }} /> : (
               <StatCard
                 label={c.label}

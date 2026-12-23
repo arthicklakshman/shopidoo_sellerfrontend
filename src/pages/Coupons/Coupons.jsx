@@ -348,10 +348,10 @@ const Coupons = () => {
   };
 
   return (
-  <Box sx={{ p: 4, bgcolor: 'background.default', minHeight: '100vh' }}>
-    <Stack direction="row" justifyContent="space-between" alignItems="center" mb={4}>
+  <Box sx={{ p: { xs: 2, md: 4 }, bgcolor: 'background.default', minHeight: '100vh' }}>
+    <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={2} mb={4}>
       <Box>
-        <Typography variant="h4" fontWeight="bold" color="text.primary">
+        <Typography variant="h4" fontWeight="bold" color="text.primary" sx={{ fontSize: { xs: '1.6rem', md: '2.125rem' } }}>
           Offers & Coupons
         </Typography>
         <Typography color="text.secondary">
