@@ -13,6 +13,7 @@ import { showToast } from '../../features/ui/uiSlice';
 import { generateInvoice } from '../../utils/generateInvoice';
 import { getZoomCorrectedAnchor } from '../../utils/zoomCorrectedAnchor';
 import { fetchSettingsOnce } from '../../utils/settingsCache';
+import useRealtimeList from '../../hooks/useRealtimeList';
 import IconButton from '@mui/material/IconButton';
 import Dialog from '@mui/material/Dialog';
 import DialogContent from '@mui/material/DialogContent';
@@ -43,6 +44,10 @@ import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 
 
+
+// Rows per page for the Seller Orders list. The backend falls back to the same 20 when
+// no limit is sent, so totalPages / page numbers stay in sync with the table.
+const PAGE_SIZE = 20;
 // Status tabs: New first, All last. "New" = confirmed orders that still need action.
 const ORDER_TABS = [
   { value: 'confirmed', label: 'New' },
@@ -920,13 +925,16 @@ const Orders = () => {
       .finally(() => setAnalyticsLoading(false));
   };
 
-  const load = async (silent) => {
-    if (silent !== true) setLoading(true); // background refresh keeps the table visible
+ // `silent` is used by the real-time refetch: same query, same filters, but no
+  // skeleton flash — a background poll should never interrupt the seller.
+  const load = async (opts) => {
+    const silent = opts?.silent === true;
+    if (!silent) setLoading(true);
     loadAnalytics();
     try {
       const { data } = await sellerService.getOrders({
         page,
-        limit: 15,
+        limit: PAGE_SIZE,
         status: statusFilter || undefined,
         sort: sortFilter,
         year: yearFilter || undefined,
@@ -961,7 +969,7 @@ const Orders = () => {
     } catch (err) {
       console.error('Error fetching orders:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -969,9 +977,11 @@ const Orders = () => {
     load();
   }, [page, statusFilter, sortFilter, yearFilter, monthFilter, dateFilter]);
 
-
-  // Live refresh when a new order / status change arrives over the socket
-  useLiveRefresh([], load); // any notification refreshes the page
+  // New orders and status changes land in the table without an F5. Reuses the
+  // shared socket; the current page, sort and status tab are read live from
+  // `load`, and the open order dialog is re-synced by load() itself rather
+  // than closed.
+  useRealtimeList(['order:created', 'order:updated'], () => load({ silent: true }));
   const handleStatusChange = async (itemId, status) => {
     try {
       await sellerService.updateOrderItemStatus(itemId, status);
@@ -1155,7 +1165,7 @@ const Orders = () => {
                   : orders.map((item, index) => {
                     const shipmentForStatus = item.Order?.shipments?.[0] || item.order?.shipments?.[0] || null;
                     const displayStatus = shipmentForStatus?.status === 'in_transit' ? 'in_transit' : item.status;
-                    const serialNumber = (page - 1) * (pagination?.limit || 15) + index + 1;
+                    const serialNumber = (page - 1) * (pagination?.limit || PAGE_SIZE) + index + 1;
 
                     return (
                       <TableRow key={item.id} hover>
