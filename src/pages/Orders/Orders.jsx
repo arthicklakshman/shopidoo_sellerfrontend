@@ -279,7 +279,7 @@ const OrderDetailDialog = ({ open, onClose, order, onStatusUpdate }) => {
         await sellerService.updateOrderItemStatus(order.itemId, newStatus);
       }
       dispatch(showToast({ message: 'Status updated successfully', severity: 'success' }));
-      await onStatusUpdate?.();
+      await onStatusUpdate?.(newStatus)
     } catch (err) {
       const msg = err?.response?.data?.message || err?.message || 'Failed to update status';
       setErrorMsg(msg);
@@ -323,7 +323,7 @@ const OrderDetailDialog = ({ open, onClose, order, onStatusUpdate }) => {
       await shipmentService.selfShip(shipment.id, { courierName: manualCourier, trackingNumber: manualTracking });
       dispatch(showToast({ message: 'Shipment dispatched successfully', severity: 'success' }));
       setShowManualShipForm(false);
-      await onStatusUpdate?.();
+      await onStatusUpdate?.('shipped');
     } catch (err) {
       const msg = err.response?.data?.message || 'Failed to dispatch shipment';
       setErrorMsg(msg);
@@ -990,6 +990,18 @@ const Orders = () => {
     } catch (err) { dispatch(showToast({ message: err.response?.data?.message || 'Error updating status.', severity: 'error' })); }
   };
 
+    // After a status change in the order window, follow the order to its new tab
+  // so the window keeps showing the next action instead of going stale.
+  const handleDialogUpdate = async (newStatus) => {
+    const tabExists = ORDER_TABS.some((t) => t.value === newStatus);
+    if (statusFilter && newStatus && tabExists && newStatus !== statusFilter) {
+      setStatusFilter(newStatus);
+      setPage(1);
+      return; // the tab change reloads the list and refreshes the open window
+    }
+    await load();
+  };
+
   return (
     <Box>
       <Typography variant="h5" fontWeight={700} gutterBottom>Orders</Typography>
@@ -1242,7 +1254,7 @@ const Orders = () => {
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
         order={selectedOrder}
-        onStatusUpdate={load}
+        onStatusUpdate={handleDialogUpdate}
       />
     </Box>
   );
